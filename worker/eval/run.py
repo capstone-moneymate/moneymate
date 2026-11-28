@@ -146,6 +146,7 @@ def run_one(cmap: ag.ConceptMap, card_bank: dict, card: int, profile: str, seed:
         row["order"] = ag.order_label(order)
         row["calls"] = s.calls
         row["go_main_refused"] = s.go_main_refused
+        row["ask_refused"] = s.ask_refused   # 물어야 할 목표와 다른 개념을 골라 거절된 횟수 (#289)
         row["log"] = [{"tool": e["tool"], "input": {k: v for k, v in e["input"].items() if k != "text"}} for e in s.log]
     right, total = te.final_test(card_bank["test"], targets, learner, random.Random(base + 2))
     row.update({"quizzes": ep.quizzes, "explains": ep.explains, "mastered_at": ep.mastered_at,
