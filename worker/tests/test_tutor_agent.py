@@ -314,3 +314,22 @@ def test_required_concept_is_accepted(monkeypatch, must, no_guard):
     script(monkeypatch, ("tool_use", [tool_use("ask_quiz", concept="주당순이익", kind="O/X")]))
     s = ag.start(session())
     assert s.status == "waiting" and s.ask_refused == 0 and s.pending[1].kind == "O/X"   # 종류는 모델이 고른다
+
+
+def test_cover_unasked_targets_when_quizzes_run_short():
+    s = session()
+    s.max_quizzes, s.quizzes = 6, 4
+    s.events = [{"type": "quiz", "concept": c} for c in ("주당순이익", "순이익", "유통 주식 수", "주당순이익")]
+    assert ag.must_ask(s) is None                    # 남은 2 > 안 물은 목표 1 (자사주 소각): 아직 모델이 고른다
+    s.quizzes = 5
+    assert ag.must_ask(s) == "자사주 소각"            # 남은 1 = 안 물은 목표 1
+    s.mastery = FakeMastery({"u1": {"자사주 소각": 0.96}})
+    assert ag.must_ask(s) is None                    # 안 물었어도 이미 알면 묻지 않아도 된다
+    s = session({"주당순이익": 0.4})
+    s.max_quizzes, s.quizzes, s.events = 6, 3, [{"type": "quiz", "concept": "순이익"}] * 3
+    assert ag.must_ask(s) is None                    # 남은 3 > 안 물은 목표 2
+    s.quizzes, s.events = 4, [{"type": "quiz", "concept": "순이익"}] * 4
+    assert ag.must_ask(s) == "자사주 소각"            # 남은 2 = 안 물은 목표 2 → 그중 알 확률 낮은 것 (0 < 0.4)
+    s.events.append({"type": "quiz", "concept": "자사주 소각"})
+    s.quizzes = 5
+    assert ag.must_ask(s) == "주당순이익"             # 하나 물은 뒤 남은 1 = 안 물은 1
