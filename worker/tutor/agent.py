@@ -38,6 +38,9 @@ MAX_CALLS = 16
 # 선수 개념 2문제 뒤 목표를 하나도 안 묻고 끝낸 일이 있었다. 이 횟수만큼 거절한 뒤에도 또 부르면 끝낸다
 # (퀴즈 만들기가 계속 실패하는 등 더 할 수 없는 경우에 호출 상한까지 헛돌지 않게)
 GO_MAIN_REFUSALS = 2
+# 물어야 할 목표(must_ask)가 있는데 다른 개념으로 ask_quiz 를 부르면 받지 않는다 (#289). 이 횟수만큼 거절한 뒤에는 받는다
+# (#254 와 같은 이유: 퀴즈를 못 만드는 개념이면 호출 상한까지 헛돌지 않게)
+MUST_ASK_REFUSALS = 2
 # 설명 칸 (2026-11-27 화면 시안: 정의 따로, 예시 따로). example 은 비울 수 있고 비면 화면이 "예를 들면" 상자를 숨긴다
 EXPLAIN_FIELDS = ("definition", "detail", "example")
 
@@ -129,6 +132,7 @@ class Session:
     quizzes: int = 0
     calls: int = 0
     go_main_refused: int = 0        # 일찍 끝내려다 거절된 횟수 (#254)
+    ask_refused: int = 0            # 물어야 할 목표와 다른 개념을 골라 거절된 횟수 (#289)
     order: str = "target_first"     # 개념 순서 규칙 (아래 ORDER_RULES·DEFAULT_ORDER, #285)
     log: list[dict] = field(default_factory=list)     # 단계마다 고른 도구·입력·이유
     events: list[dict] = field(default_factory=list)  # 화면에 보여 줄 것 (설명, 퀴즈, 끝)
@@ -143,6 +147,12 @@ ORDER_RULES = {
     "prereq_first": "선수 개념을 모르는 목표 개념은 바로 묻지 말고, 준비된 선수 개념부터 다룬다.",
 }
 DEFAULT_ORDER = "target_first"
+# target_first 에 코드 규칙을 더했다는 표시 (#289). 1-5 결과 줄에 남겨 예전 목표 먼저 결과와 섞지 않는다
+ORDER_VERSION = {"target_first": "target_first+start"}
+
+
+def order_label(order: str) -> str:
+    return ORDER_VERSION.get(order, order)
 
 SYSTEM_LINES = [
     "너는 경제 초보자 학습 서비스의 튜터다. 뉴스 본 문제 전에, 그 뉴스를 이해하는 데 필요한 목표 개념을 짧게 확인하고 가르친다.",
@@ -150,6 +160,7 @@ SYSTEM_LINES = [
     "모든 도구의 reason 에 왜 그 행동을 골랐는지 한국어 한 문장으로 먼저 쓴다.",
     "ready_concepts 결과의 targets 는 목표 개념 전부의 상태이고, ready 는 지금 배울 준비가 된 개념이다. 처음 <state> 와 퀴즈 답 결과의 state 가 바로 그 결과(지금 상태)라 따로 부르지 않아도 된다. 그래도 상태가 필요하면 ready_concepts 를 부른다.",
     "{order}",
+    "state 의 must_ask 가 비어 있지 않으면 다음 퀴즈는 그 개념으로 낸다 (종류는 네가 고른다). 코드가 정한다: 첫 질문은 아직 모르는 목표 중 알 확률이 가장 낮은 것(같으면 카드 순서).",
     "퀴즈 종류 고르는 근거:",
     "- 처음 보는 개념(알 확률 낮고 기록 없음) → 용어 뜻",
     "- 헷갈리기 쉬운 이웃(confusable)이 있음 → 헷갈리는 쌍",
@@ -215,7 +226,22 @@ def tool_ready(s: Session) -> dict:
         "ready": [{"concept": c, "p_know": round(m.get(c, 0.0), 2), "confusable": s.cmap.confusable.get(c, [])}
                   for c in scope if c in ready],
         "know_threshold": KNOW_P,
+        "must_ask": must_ask(s),
     }
+
+
+def must_ask(s: Session) -> str | None:
+    """코드가 정한 다음 퀴즈 개념 (#289, target_first 만). 첫 질문 = 아직 모르는(0.95 미만) 목표 중 알 확률이 가장 낮은 것.
+    알 확률은 화면·모델에 보이는 값(소수 둘째 자리)으로 비교하고, 같으면 카드에 나온 순서 (s.targets 순서).
+    알 확률이 같은 목표 셋 중 무엇을 먼저 물을지 모델이 고르면 같은 상태에서도 가끔 달라서 (1-5 카드 17: 6번 중 5번 같음)
+    근거 없는 선택은 코드가 정하고, 그다음(종류, 선수 개념, 설명, 끝내기)은 모델이 정한다. 없으면 None."""
+    if s.order != "target_first":
+        return None
+    m = s.mastery.get_mastery(s.user)
+    cand = [t for t in s.targets if m.get(t, 0.0) < KNOW_P] if s.quizzes == 0 else []
+    if not cand:
+        return None
+    return min(cand, key=lambda t: (round(m.get(t, 0.0), 2), s.targets.index(t)))
 
 
 def make_quiz(s: Session, concept: str, kind: str) -> qz.Quiz:
@@ -325,6 +351,14 @@ def _run(s: Session) -> Session:
             if s.quizzes >= s.max_quizzes:
                 s.messages.append({"role": "user", "content": [_result(u.id, "퀴즈 상한이에요.", True)]})
                 return _finish(s, "quiz_limit")
+            req = must_ask(s)
+            if req and args["concept"] != req and s.ask_refused < MUST_ASK_REFUSALS:
+                s.ask_refused += 1
+                s.log[-1]["refused"] = True
+                msg = (f"지금은 {req} 를 물어야 해요 (state 의 must_ask). 종류는 골라 주세요. 지금 상태: "
+                       + json.dumps(tool_ready(s), ensure_ascii=False))
+                s.messages.append({"role": "user", "content": [_result(u.id, msg, True)]})
+                continue
             try:
                 q = (s.quiz_maker or make_quiz)(s, args["concept"], args["kind"])
             except qz.QuizError as e:

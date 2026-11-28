@@ -90,6 +90,11 @@ def cell_order(condition: str) -> str:
     """그 조건에서 튜터가 쓰는 개념 순서 규칙 (#285). 에이전트가 아니면 "-"."""
     if not condition.startswith("agent"):
         return "-"
+    return ag.order_label(order_for(condition))
+
+
+def order_for(condition: str) -> str:
+    """튜터에 넘길 순서 규칙 이름. 결과 줄에는 코드 규칙까지 붙인 order_label 을 남긴다 (#289)."""
     return "prereq_first" if condition == "agent_prereq_first" else ag.DEFAULT_ORDER
 
 
@@ -136,9 +141,9 @@ def run_one(cmap: ag.ConceptMap, card_bank: dict, card: int, profile: str, seed:
         agent_map = cmap
         if cond == "agent_no_prereq":
             agent_map = ag.ConceptMap(cmap.labels, cmap.desc, [], cmap.confusable)
-        order = cell_order(cond)
+        order = order_for(cond)
         ep, s = te.agent(agent_map, targets, learner, draw, mastery, cap, title=card_bank.get("title", ""), order=order)
-        row["order"] = order
+        row["order"] = ag.order_label(order)
         row["calls"] = s.calls
         row["go_main_refused"] = s.go_main_refused
         row["log"] = [{"tool": e["tool"], "input": {k: v for k, v in e["input"].items() if k != "text"}} for e in s.log]

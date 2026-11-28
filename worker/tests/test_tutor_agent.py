@@ -18,6 +18,13 @@ CMAP = ag.ConceptMap(
 TARGETS = ["주당순이익", "자사주 소각"]
 
 
+@pytest.fixture(autouse=True)
+def no_must_ask(monkeypatch):
+    """물어야 할 목표 검사(#289)를 끈다. 이 파일의 다른 테스트는 가짜 모델이 선수 개념부터 묻는 대본이라서.
+    검사를 보는 테스트는 MUST_ASK_REFUSALS 를 다시 켠다"""
+    monkeypatch.setattr(ag, "MUST_ASK_REFUSALS", 0)
+
+
 def tool_use(name, **inp):
     inp = {"reason": f"{name} 이유", **inp}
     d = {"type": "tool_use", "id": f"tu_{name}_{len(inp)}", "name": name, "input": inp}
@@ -257,10 +264,53 @@ def test_start_and_answer_carry_current_state(monkeypatch, no_guard):
     calls = script(monkeypatch,
                    ("tool_use", [tool_use("ask_quiz", concept="유통 주식 수", kind="용어 뜻")]),
                    ("tool_use", [tool_use("go_main")]))
-    s = ag.start(session({"순이익": 0.97}))
+    s = session({"순이익": 0.97})
+    before = json.dumps(ag.tool_ready(s), ensure_ascii=False)   # 퀴즈 전 상태 (must_ask 는 퀴즈 수에 따라 바뀐다, #289)
+    s = ag.start(s)
     first = calls[0]["messages"][0]["content"]
-    assert "<state>" in first and json.dumps(ag.tool_ready(s), ensure_ascii=False) in first
+    assert "<state>" in first and before in first
     s = ag.answer(s, 0, "확신해요")
     res = json.loads(calls[1]["messages"][-1]["content"][0]["content"])
     assert res["correct"] is True and res["state"] == ag.tool_ready(s)   # 답 반영 뒤 상태
     assert res["state"]["targets"][0]["concept"] == "주당순이익"
+
+
+# --- 물어야 할 목표 (#289) ---
+
+@pytest.fixture
+def must(monkeypatch):
+    monkeypatch.setattr(ag, "MUST_ASK_REFUSALS", 2)
+
+
+def test_first_question_is_lowest_target_then_card_order():
+    assert ag.must_ask(session()) == "주당순이익"                                  # 둘 다 0 → 카드 순서
+    assert ag.must_ask(session({"주당순이익": 0.5, "자사주 소각": 0.3})) == "자사주 소각"   # 낮은 쪽
+    assert ag.must_ask(session({"주당순이익": 0.252, "자사주 소각": 0.248})) == "주당순이익"  # 보이는 값(0.25)이 같으면 카드 순서
+    assert ag.must_ask(session({"주당순이익": 0.96})) == "자사주 소각"               # 이미 아는 목표는 빼고
+    assert ag.must_ask(session({"주당순이익": 0.96, "자사주 소각": 0.95})) is None    # 다 알면 없음
+    s = session()
+    s.order = "prereq_first"
+    assert ag.must_ask(s) is None                                                  # 예전 규칙(1-5 비교용)에는 안 씀
+    assert ag.tool_ready(session())["must_ask"] == "주당순이익"
+    assert ag.order_label("target_first") != "target_first" and ag.order_label("prereq_first") == "prereq_first"
+
+
+def test_other_concept_is_refused_then_accepted(monkeypatch, must, no_guard):
+    fake_quiz(monkeypatch)
+    calls = script(monkeypatch,
+                   ("tool_use", [tool_use("ask_quiz", concept="유통 주식 수", kind="용어 뜻")]),
+                   ("tool_use", [tool_use("ask_quiz", concept="자사주 소각", kind="용어 뜻")]),
+                   ("tool_use", [tool_use("ask_quiz", concept="유통 주식 수", kind="용어 뜻")]))
+    s = ag.start(session())
+    assert s.status == "waiting" and s.ask_refused == 2 and len(calls) == 3
+    assert [e.get("refused", False) for e in s.log] == [True, True, False]   # 2번 거절한 뒤에는 받는다
+    err = calls[1]["messages"][-1]["content"][0]
+    assert err["is_error"] and "주당순이익" in err["content"]
+    assert s.pending[1].concept == "유통 주식 수"
+
+
+def test_required_concept_is_accepted(monkeypatch, must, no_guard):
+    fake_quiz(monkeypatch)
+    script(monkeypatch, ("tool_use", [tool_use("ask_quiz", concept="주당순이익", kind="O/X")]))
+    s = ag.start(session())
+    assert s.status == "waiting" and s.ask_refused == 0 and s.pending[1].kind == "O/X"   # 종류는 모델이 고른다

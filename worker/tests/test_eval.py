@@ -200,9 +200,11 @@ def test_order_splits_keys_and_groups():
     base = {**c, "bkt": "0.25/0.2/0.1", "inputs": "abc", "card": 1, "profile": "처음 배움", "seed": 0,
             "mastered_at": None, "targets_known": 1, "n_targets": 2, "test_right": 1, "test_total": 2, "quizzes": 6}
     old, new = dict(base), base | {"order": rn.cell_order("agent")}
-    assert rn.order_of(old) == "prereq_first" and rn.order_of(new) == "target_first"
+    assert rn.order_of(old) == "prereq_first" and rn.order_of(new) == ag.order_label("target_first")
     assert rn.key(old) != rn.key(new) and rn.key(new) == rn.key(dict(new))   # 같은 버전이면 그대로 건너뛴다
-    assert sorted(t["order"] for t in rn.summarize([old, new])) == ["prereq_first", "target_first"]
+    assert sorted(t["order"] for t in rn.summarize([old, new])) == sorted(["prereq_first", ag.order_label("target_first")])
+    # #289 코드 규칙 전의 목표 먼저 줄(order = target_first)도 새 줄과 따로다
+    assert rn.key(base | {"order": "target_first"}) != rn.key(new)
     prf = base | {"condition": "agent_prereq_first", "order": rn.cell_order("agent_prereq_first")}
     assert rn.order_of(prf) == "prereq_first" and rn.cell_order("rules") == "-"
 
