@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router'
 import { useCard } from '@/api/cards'
+import { prefetchTutor } from '@/api/tutor'
 import { Mate, type MateMood } from '@/components/Mate'
 import { splitFacts } from '@/lib/cardFacts'
 import { reviewLabel, useReviewDate, withReview } from '@/lib/review'
@@ -57,6 +58,14 @@ export const CardNewsPage = () => {
   const [frontRef, frontHeight] = useHeight()
   const [keyRef, keyHeight] = useHeight()
   const review = useReviewDate()
+
+  // 카드뉴스를 읽는 동안 튜터가 첫 문제를 골라 두게 한다 (개념 단계에 들어서면 바로 나온다).
+  // 풀었던 내용 보기(review)와 개념 단계가 없는 카드는 튜터를 열지 않으므로 뺀다
+  const startsWithConcept = card?.steps[0]?.kind === 'concept'
+  const prefetchId = card && startsWithConcept && !review ? card.id : null
+  useEffect(() => {
+    if (prefetchId) prefetchTutor(prefetchId)
+  }, [prefetchId])
 
   if (isPending) return <p className="text-sub p-5 text-sm font-semibold">불러오는 중…</p>
   if (isError) {

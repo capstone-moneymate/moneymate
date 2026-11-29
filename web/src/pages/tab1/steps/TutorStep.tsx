@@ -42,7 +42,8 @@ export const TutorStep = ({ cardId, step, onNext, nextLabel }: TutorStepProps) =
   const [syncing, setSyncing] = useState(false)
   const [retryMsg, setRetryMsg] = useState<string | null>(null)
   const [lost, setLost] = useState(false)
-  // 서버는 채점 결과를 먼저 주고(status running) 다음 문제는 뒤에서 만든다 (#281). 사용자가 해설을 보는 동안 받아 둔다
+  // 서버는 채점 결과를 먼저 주고(status running) 다음 문제는 뒤에서 만든다 (#281). 사용자가 해설을 보는 동안 받아 둔다.
+  // 뒤에서 만드는 동안에도 먼저 나온 이벤트(설명)는 오는 대로 화면에 넘긴다
   const [fetchingNext, setFetchingNext] = useState(false)
   const sessionForNext = start.data?.sessionId
   const firstForNext = start.data?.events.length ?? 0
@@ -56,11 +57,15 @@ export const TutorStep = ({ cardId, step, onNext, nextLabel }: TutorStepProps) =
         try {
           const s = await fetchTutor(sessionForNext)
           if (!alive) return
+          const known = s.events.slice(firstForNext)
           if (s.status !== 'running') {
-            setMore(s.events.slice(firstForNext))
+            setMore(known)
             setFetchingNext(false)
             return
           }
+          // 아직 다음 문제를 만드는 중이어도, 먼저 나온 설명은 바로 보여 준다 (설명을 읽는 동안 다음 문제가 준비된다).
+          // 전에는 다음 문제까지 다 될 때까지 기다려서 설명이 낀 구간이 8~9초였다 (2026-11-30 측정)
+          setMore((m) => (known.length > m.length ? known : m))
         } catch (e) {
           if (!alive) return
           if ([404, 503].includes(statusOf(e))) {
