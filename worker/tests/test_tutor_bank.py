@@ -327,6 +327,22 @@ def test_fill_stops_quietly_on_budget(conn, monkeypatch):
     assert r == {"made": 0, "failed": 2, "stopped": ""}
 
 
+def test_cli_ignore_reserve(conn, monkeypatch, capsys):
+    """fill 명령: 여유분을 넘었으면 멈추고, --ignore-reserve 를 주면 이번만 채운다. --dry-run 은 만들지 않는다."""
+    import db
+
+    w, gen = World(conn), FakeGenerate(monkeypatch)
+    monkeypatch.setattr(db, "get_conn", connect_of(conn))
+    monkeypatch.setattr(bank, "fill_allowed", lambda: False)
+    base = ["fill", "--cards", str(w.card2), "--per", "1", "--max", "2"]
+    assert bank.main([*base, "--dry-run"]) == 0 and gen.calls == []
+    assert "예상 비용" in capsys.readouterr().out
+    assert bank.main(base) == 0 and gen.calls == []
+    assert "월 한도 여유분" in capsys.readouterr().out
+    assert bank.main([*base, "--ignore-reserve"]) == 0 and len(gen.calls) == 2
+    assert "넣음 2개" in capsys.readouterr().out
+
+
 def test_fill_allowed_uses_reserve(monkeypatch):
     import config
     from generate import llm_client

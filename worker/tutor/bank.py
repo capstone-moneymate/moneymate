@@ -22,6 +22,7 @@
     python -m tutor.bank fill --dry-run          # 만들 개수와 예상 비용만 본다 (LLM 을 부르지 않는다)
     python -m tutor.bank fill --per 3 --max 60   # 열쇠마다 3개가 되게, 이번 실행에 60개까지 만든다 (비용 발생)
     python -m tutor.bank fill --cards 50,51      # 이 카드들의 개념만
+    python -m tutor.bank fill --cards 50,51 --ignore-reserve   # 이번만 여유분을 넘겨서 (월 한도는 지킨다)
     python -m tutor.bank list --unreviewed       # 은행 문제 목록 (id, 개념, 종류, 문제 첫 줄, 정답)
     python -m tutor.bank off 12 15               # 틀린 문제를 끈다 (active = false). on 으로 다시 켠다
     python -m tutor.bank reviewed 12 15          # 훑어봤다는 표시
@@ -367,6 +368,8 @@ def main(argv: list[str] | None = None) -> int:
     f.add_argument("--max", type=int, default=DEFAULT_MAX, help="이번 실행에 만들 문제 수 상한")
     f.add_argument("--cards", default="", help="쉼표로 나눈 카드 id. 비우면 개념 단계가 있는 카드 전부")
     f.add_argument("--dry-run", action="store_true", help="만들 개수와 예상 비용만 출력하고 끝낸다")
+    f.add_argument("--ignore-reserve", action="store_true",
+                   help="이번 실행만 여유분(월 한도의 70%)을 넘겨서 채운다. 월 한도 자체는 그대로 지킨다")
     ls = sub.add_parser("list", help="은행 문제 목록")
     ls.add_argument("--concept", default=None)
     ls.add_argument("--unreviewed", action="store_true", help="아직 훑어보지 않은 것만")
@@ -389,7 +392,8 @@ def main(argv: list[str] | None = None) -> int:
         print(f"이번 달 누적 ${spent:.2f}, 미리 채우기는 ${cap:.2f} (월 한도의 {FILL_BUDGET_SHARE:.0%})까지")
         if args.dry_run or not todo:
             return 0
-        r = fill(get_conn, todo, args.max)
+        # 손으로 돌릴 때만 여유분을 넘길 수 있다 (시연할 카드를 달 끝에 채울 때). llm_client 의 월 한도는 그대로 막는다
+        r = fill(get_conn, todo, args.max, allowed=(lambda: True) if args.ignore_reserve else fill_allowed)
         print(f"넣음 {r['made']}개, 출제 실패 {r['failed']}번" + (f", 멈춤: {r['stopped']}" if r["stopped"] else ""))
         return 0
     with get_conn() as conn:
