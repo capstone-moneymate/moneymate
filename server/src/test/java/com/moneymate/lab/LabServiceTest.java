@@ -57,4 +57,50 @@ class LabServiceTest {
         assertThat(f.periodEnd()).isNull();
         assertThat(f.holdings()).isEmpty();
     }
+
+    static final String USER = "11111111-1111-1111-1111-111111111111";
+
+    static LabDtos.ProgressRequest request(String status, Integer right, Integer total) {
+        return new LabDtos.ProgressRequest(java.util.UUID.fromString(USER), "a13f", status, right, total);
+    }
+
+    @Test
+    void progressKeepsRepositoryOrderAndValues() {
+        when(repo.findProgress(USER)).thenReturn(List.of(
+                new LabProgressRow("a13f", "done", 2, 3), new LabProgressRow("aetf", "started", null, null)));
+
+        LabDtos.Progress p = service.progress(USER);
+
+        assertThat(p.items()).containsExactly(
+                new LabDtos.ProgressItem("a13f", "done", 2, 3), new LabDtos.ProgressItem("aetf", "started", null, null));
+        when(repo.findProgress(USER)).thenReturn(List.of());
+        assertThat(service.progress(USER).items()).isEmpty();
+    }
+
+    @Test
+    void saveDoneStoresScoreAndMakesUser() {
+        service.saveProgress(USER, request("done", 2, 3));
+
+        org.mockito.Mockito.verify(repo).ensureUser(USER);
+        org.mockito.Mockito.verify(repo).upsertProgress(USER, "a13f", "done", 2, 3);
+    }
+
+    @Test
+    void saveStartedDropsScore() {
+        service.saveProgress(USER, request("started", 2, 3));
+
+        org.mockito.Mockito.verify(repo).upsertProgress(USER, "a13f", "started", null, null);
+    }
+
+    @Test
+    void saveDoneRejectsBadScore() {
+        for (LabDtos.ProgressRequest bad : List.of(
+                request("done", null, 3), request("done", 2, null), request("done", 4, 3), request("done", 0, 0))) {
+            org.assertj.core.api.Assertions.assertThatThrownBy(() -> service.saveProgress(USER, bad))
+                    .isInstanceOf(org.springframework.web.server.ResponseStatusException.class);
+        }
+        org.mockito.Mockito.verify(repo, org.mockito.Mockito.never())
+                .upsertProgress(org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any(),
+                        org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any());
+    }
 }
