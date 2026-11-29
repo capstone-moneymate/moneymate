@@ -70,8 +70,13 @@ export const StockChartCard = ({ chart: source }: StockChartCardProps) => {
       <div className="flex items-start justify-between gap-2">
         <div className="flex min-w-0 flex-wrap items-center gap-2">
           <span className="mm-chip">TOP 1 종목</span>
-          <b className="font-display text-xl leading-none font-normal">{chart.ticker}</b>
-          <span className="text-sub truncate text-[13.5px] font-semibold">{chart.name}</span>
+          {/* 국내 종목은 코드가 숫자(036460)라 이름을 크게, 해외 종목은 티커(NVDA)를 크게 */}
+          <b className="font-display text-xl leading-none font-normal">
+            {chart.market === 'KR' ? chart.name : chart.ticker}
+          </b>
+          <span className="text-sub truncate text-[13.5px] font-semibold">
+            {chart.market === 'KR' ? chart.ticker : chart.name}
+          </span>
         </div>
         {price != null && (
           <div className="shrink-0 text-right">

@@ -54,7 +54,7 @@ export const UpDownQuiz = ({ chart, isToday, onPick }: UpDownQuizProps) => {
       {/* UI 시안 app.html 의 O/X 줄: 왼쪽 질문, 오른쪽에 빨강 O · 파랑 X 버튼 */}
       <div className="flex items-center gap-2">
         <p className="min-w-0 flex-1 text-[15px] leading-snug font-extrabold">
-          {day} {chart.ticker},
+          {day} {chart.market === 'KR' ? chart.name : chart.ticker},
           <br />
           {isToday ? '어제' : '전날'}보다 올랐을까요?
         </p>

@@ -14,6 +14,7 @@
 
 세션은 이 서버 메모리에 둔다 (SESSIONS). 서버를 다시 켜면 사라지고, 화면은 개념 단계를 건너뛰고 본 문제로 가면 된다.
 DB 연결은 알 확률을 읽고 답을 기록할 때만 잠깐 연다 (ShortConnMastery). 모델 호출은 한 요청에 여러 번이라 몇 초~수십 초 걸릴 수 있다.
+퀴즈는 문제 은행에서 꺼낸다 (tutor/bank.py 의 BankQuizMaker, 013). 그 사용자가 안 푼 문제가 없을 때만 그 자리에서 새로 만든다.
 """
 import logging
 import threading
@@ -26,6 +27,7 @@ from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
 
 from tutor import agent as ag
+from tutor.bank import BankQuizMaker
 from tutor.mastery import ShortConnMastery
 
 log = logging.getLogger(__name__)
@@ -111,7 +113,9 @@ def new_session(user_id: str, card_id: int) -> ag.Session:
         row = conn.execute("SELECT title FROM cards WHERE id = %s", (card_id,)).fetchone()
     if row is None:
         raise HTTPException(status_code=404, detail="없는 카드예요.")
-    return ag.Session(user_id, cmap, targets, ShortConnMastery(_connect, card_id), card=row[0], card_id=card_id)
+    # 퀴즈는 문제 은행에서 꺼낸다 (013). 안 푼 문제가 없을 때만 새로 만든다
+    return ag.Session(user_id, cmap, targets, ShortConnMastery(_connect, card_id), card=row[0], card_id=card_id,
+                      quiz_maker=BankQuizMaker(_connect))
 
 
 @router.post("/start", response_model=TutorOut)
