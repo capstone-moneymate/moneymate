@@ -166,15 +166,25 @@ def test_go_main_refused_while_targets_left(monkeypatch):
     assert s.finished_by == "go_main" and s.go_main_refused == 0
 
 
-def test_go_main_allowed_when_no_quizzes_left(monkeypatch):
+def test_ends_without_model_when_no_quizzes_left(monkeypatch):
+    """마지막 퀴즈를 채점하면 모델을 다시 부르지 않고 끝낸다 (마지막 문제 뒤 3~5초 기다림을 없앤다)."""
     fake_quiz(monkeypatch)
-    script(monkeypatch,
-           ("tool_use", [tool_use("ask_quiz", concept="순이익", kind="용어 뜻")]),
-           ("tool_use", [tool_use("go_main")]))
+    calls = script(monkeypatch,
+                   ("tool_use", [tool_use("ask_quiz", concept="순이익", kind="용어 뜻")]),
+                   ("tool_use", [tool_use("ask_quiz", concept="순이익", kind="O/X")]))
     one = session()
-    one.max_quizzes = 1
-    s = ag.answer(ag.start(one), 0, "확신해요")          # 퀴즈를 다 썼으니 목표가 남아도 끝낼 수 있다
-    assert s.finished_by == "go_main" and s.go_main_refused == 0
+    one.max_quizzes = 2
+    s = ag.answer(ag.start(one), 0, "확신해요")          # 아직 하나 남았다: 모델이 다음을 고른다
+    assert s.status == "waiting" and len(calls) == 2
+    s = ag.answer(s, 0, "확신해요")                      # 퀴즈를 다 썼다: 목표가 남아도 모델을 부르지 않고 끝
+    assert s.status == "done" and s.finished_by == "quiz_limit" and len(calls) == 2
+    assert [e["type"] for e in s.events][-2:] == ["graded", "done"] and s.events[-1] == {"type": "done", "by": "quiz_limit"}
+
+
+def test_rules_ask_for_short_text():
+    """설명·이유를 짧게 쓰게 한다 (모델은 쓰는 글자 수만큼 오래 걸린다)."""
+    text = ag.system()
+    assert "40자 안쪽" in text and "50자 안쪽" in text and "explain 은 한 번만" in text
 
 
 def test_text_only_is_nudged_once(monkeypatch):
