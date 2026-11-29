@@ -1082,6 +1082,11 @@
     opacity: 0;
     pointer-events: none;
   }
+  /* 아이콘 묶음은 자리를 차지하지 않게 띄운다. 흐름에 남아 있으면 격자가 두 줄로 나뉘어 "잘했어요!"가 가운데보다 아래로 내려간다 */
+  .mm-cheer .ic {
+    position: absolute;
+    inset: 0;
+  }
   .mm-cheer .ic svg {
     position: absolute;
     width: var(--s, 30px);
@@ -1920,6 +1925,22 @@
   .mm-cal button.d[aria-pressed='true'] {
     background: var(--color-blue-deep);
     box-shadow: 0 0 0 3px var(--color-butter);
+  }
+  /* 달력 위 ‹ › 화살표 */
+  .mm-cal-arrow {
+    flex: 0 0 38px;
+    height: 38px;
+    border-radius: 50%;
+    border: 2px solid var(--color-line);
+    display: grid;
+    place-items: center;
+    font-size: 19px;
+    font-weight: 800;
+    line-height: 1;
+    padding-bottom: 2px;
+  }
+  .mm-cal-arrow:disabled {
+    opacity: 0.3;
   }
   .mm-note {
     border-radius: 18px;
