@@ -1054,6 +1054,17 @@
     border-color: var(--color-blue);
     color: #fff;
   }
+  /* 자료 배지 (목록 한 줄의 왼쪽 칸) */
+  .mm-bdg {
+    flex: 0 0 52px;
+    height: 44px;
+    border-radius: 13px;
+    display: grid;
+    place-items: center;
+    font-family: var(--font-display);
+    font-size: 13.5px;
+    line-height: 1;
+  }
   .mm-banner {
     display: flex;
     align-items: center;
@@ -1198,6 +1209,142 @@
     border-radius: 50%;
     border: 2.5px solid var(--color-butter);
   }
+  /* 실제 자료 한 장: 살짝 기울인 문서 + 번호 설명 (분석 자료 개념 2장) */
+  .mm-doc {
+    position: relative;
+    margin: 24px 6px 0;
+    background: #fff;
+    border: 2px solid var(--color-ink);
+    border-radius: 14px;
+    padding: 12px 12px 10px;
+    transform: rotate(-1.2deg);
+    box-shadow: 5px 6px 0 var(--color-line);
+  }
+  .mm-doc .stamp {
+    position: absolute;
+    right: 10px;
+    top: -13px;
+    background: var(--color-butter);
+    color: var(--color-ink);
+    font-size: 11px;
+    font-weight: 800;
+    border-radius: 99px;
+    padding: 3px 10px;
+    border: 2px solid var(--color-ink);
+  }
+  .mm-doc .dh {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    gap: 8px;
+    border-bottom: 2px solid var(--color-ink);
+    padding-bottom: 6px;
+  }
+  .mm-doc .dh b {
+    font-family: var(--font-display);
+    font-weight: 400;
+    font-size: 17px;
+    white-space: nowrap;
+  }
+  .mm-doc .dh span {
+    font-size: 11px;
+    font-weight: 800;
+    color: var(--color-sub);
+    text-align: right;
+  }
+  .mm-doc .meta {
+    display: flex;
+    gap: 6px;
+    flex-wrap: wrap;
+    margin: 8px 0 6px;
+    font-size: 11.5px;
+    font-weight: 700;
+    color: var(--color-sub);
+  }
+  .mm-doc .meta > span {
+    background: var(--color-mist);
+    border-radius: 8px;
+    padding: 2px 8px;
+  }
+  .mm-doc .meta .hl,
+  .mm-doc tr.hl td {
+    background: var(--color-butter-soft);
+  }
+  .mm-doc table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 12.5px;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+  }
+  .mm-doc th {
+    font-size: 11px;
+    font-weight: 800;
+    color: var(--color-faint);
+    text-align: left;
+    padding: 4px;
+  }
+  .mm-doc td {
+    padding: 6px 4px;
+    border-top: 1.5px solid var(--color-line);
+  }
+  .mm-doc td:last-child,
+  .mm-doc th:last-child {
+    text-align: right;
+  }
+  .mm-doc td small {
+    font-size: 10.5px;
+    font-weight: 600;
+    color: var(--color-faint);
+  }
+  .mm-doc .dot {
+    display: inline-grid;
+    place-items: center;
+    width: 17px;
+    height: 17px;
+    border-radius: 50%;
+    background: var(--color-blue);
+    color: #fff;
+    font-size: 10.5px;
+    font-weight: 800;
+    margin-right: 4px;
+    vertical-align: 1px;
+  }
+  .mm-doc .src {
+    margin-top: 8px;
+    font-size: 11px;
+    font-weight: 700;
+    color: var(--color-faint);
+  }
+  .mm-pins {
+    margin-top: 18px;
+    display: grid;
+    gap: 9px;
+  }
+  .mm-pins li {
+    display: flex;
+    gap: 9px;
+    align-items: flex-start;
+    font-size: 14px;
+    font-weight: 600;
+    line-height: 1.45;
+  }
+  .mm-pins li i {
+    font-style: normal;
+    flex: 0 0 22px;
+    height: 22px;
+    border-radius: 50%;
+    background: var(--color-blue);
+    color: #fff;
+    display: grid;
+    place-items: center;
+    font-size: 12px;
+    font-weight: 800;
+  }
+  .mm-pins li b {
+    font-weight: 800;
+  }
+
   /* 잘 모르겠어요로 답을 봤을 때의 노란 칸 */
   .mm-l-foot.hm {
     border-radius: 24px 24px 0 0;

@@ -1,9 +1,10 @@
 import { getUserId } from '@/lib/userId'
 
-/** 자료 하나의 진행: 시작함 / 풀었음(ok = 맞혔는지) */
+/** 자료 하나의 진행: 시작함 / 다 풀었음(right = 맞힌 문제 수, total = 푼 문제 수) */
 export interface LabRecord {
   st: 'started' | 'done'
-  ok?: boolean
+  right?: number
+  total?: number
 }
 
 export type LabProgress = Record<string, LabRecord>
