@@ -29,6 +29,11 @@
     display: grid;
     place-items: center;
   }
+  /* 흩어진 아이콘은 화면 전체에 깔고, 가운데 칸(얼굴·워드마크)의 자리를 차지하지 않게 한다 */
+  .landing .splash-icons {
+    position: absolute;
+    inset: 0;
+  }
   .landing .splash-icons svg {
     position: absolute;
     width: var(--s, 30px);
