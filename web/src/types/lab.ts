@@ -1,5 +1,14 @@
 /** 분석 자료 탭 API 응답 타입. 서버 com.moneymate.lab.LabDtos 와 같은 모양이다 */
 
+/** 자료 하나의 진행 기록 ← lab_progress. right·total 은 done 일 때만 있다 */
+export interface LabProgressItem {
+  /** 자료 id (labData.ts 의 LAB_TOPICS[].id) */
+  topicId: string
+  status: 'started' | 'done'
+  right: number | null
+  total: number | null
+}
+
 /** 13F 의 한 종목 ← holdings_13f */
 export interface Holding13f {
   /** 미국 티커. 못 찾았으면 null */

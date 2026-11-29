@@ -5,7 +5,7 @@ import { Mate } from '@/components/Mate'
 import { LAB_GROUPS, LAB_QUIZ_TOTAL, LAB_TOPICS, labTopic } from '@/pages/lab/labData'
 import type { LabQuiz, LabTopic } from '@/pages/lab/labData'
 import { LabSpecimen } from '@/pages/lab/LabSpecimen'
-import { labStatus, loadLab, saveLab } from '@/pages/lab/labProgress'
+import { labStatus, loadLab, saveLab, useLabSync } from '@/pages/lab/labProgress'
 import type { LabProgress } from '@/pages/lab/labProgress'
 import { Cheer } from '@/pages/tab1/Cheer'
 import { LessonTop } from '@/pages/tab1/LessonTop'
@@ -96,7 +96,8 @@ export const LabQuizPage = () => {
 
 const LabSession = ({ topic }: { topic: LabTopic }) => {
   const navigate = useNavigate()
-  const [progress, setProgress] = useState(loadLab)
+  const [local, setProgress] = useState(loadLab)
+  const progress = useLabSync(local) // 서버 기록을 합친다 (다른 기기에서 푼 것도 보인다)
   const [states, setStates] = useState(() => topic.quizzes.map(initState))
   /** 0 = 개념 설명, (실제 자료가 있으면 1 = 실제 자료), 그 뒤 = 문제 */
   const [index, setIndex] = useState(0)

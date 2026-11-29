@@ -3,16 +3,17 @@ import { Link } from 'react-router'
 import { Mate } from '@/components/Mate'
 import { LAB_GROUPS, LAB_TOPICS } from '@/pages/lab/labData'
 import type { LabTopic } from '@/pages/lab/labData'
-import { labStatus, loadLab } from '@/pages/lab/labProgress'
+import { labStatus, loadLab, useLabSync } from '@/pages/lab/labProgress'
 import type { LabProgress } from '@/pages/lab/labProgress'
 
 /**
  * 분석 자료 탭 홈. 자료 종류 10가지를 다섯 묶음(기관 · 회사 · 시장 · 전문가 · 나라 경제)으로 보여 준다.
  * 위: 제목 · 검색 · 묶음 칩. 가운데: 이어서 풀 자료 배너(아직 안 푼 첫 자료). 아래: 묶음별 자료 목록.
- * 내용은 화면에 들어 있는 고정 내용이고(labData), 진행 기록은 이 기기에만 남는다(labProgress).
+ * 내용은 화면에 들어 있는 고정 내용이고(labData), 진행 기록은 서버와 이 기기에 남는다(labProgress).
  */
 export const LabPage = () => {
-  const [progress] = useState(loadLab)
+  const [local] = useState(loadLab)
+  const progress = useLabSync(local) // 서버 기록을 합친다 (다른 기기에서 푼 것도 보인다)
   const [group, setGroup] = useState<string>('전체')
   const [searching, setSearching] = useState(false)
   const [query, setQuery] = useState('')

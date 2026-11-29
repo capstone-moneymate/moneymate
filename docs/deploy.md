@@ -27,6 +27,7 @@
 **스키마가 바뀐 배포 (마이그레이션이 있을 때)**: db 컨테이너는 첫 실행 때만 db/migrations 를 자동 적용한다. 이미 띄운 운영 DB에는 직접 적용해야 한다.
 - 순서: ① 운영 DB에 마이그레이션 적용 → ② 코드 배포(`git pull` + 3번 명령) → ③ 필요한 채우기 실행.
 - 013(개념 퀴즈 문제 은행): ① `docker compose exec -T db psql -U moneymate -d moneymate < db/migrations/013_quiz_bank.sql` ② 코드 배포 ③ `docker compose exec scheduler python -m tutor.bank fill --dry-run` 으로 개수와 예상 비용을 본 뒤 `--dry-run` 을 빼고 실행. ②가 ①보다 먼저면 튜터 답 기록(`concept_answers.bank_quiz_id`)이 실패한다. ①은 표와 칸을 더하기만 해서 예전 코드에는 영향이 없으므로 먼저 해도 안전하다.
+- 014(분석 자료 탭 진행 기록): ① `docker compose exec -T db psql -U moneymate -d moneymate < db/migrations/014_lab_progress.sql` ② 코드 배포. ②가 먼저면 분석 자료 탭의 기록 읽기·쓰기가 500 이 된다(화면은 기기 저장으로 계속 동작한다). 채울 것은 없다.
 - 고스트 문구("개념 퀴즈는 풀 때마다 새 문제가 나와요")를 바꾸는 PR 은 013 코드가 배포된 뒤에 머지한다.
 
 **주의할 점**

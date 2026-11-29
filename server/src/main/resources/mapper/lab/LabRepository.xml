@@ -22,4 +22,37 @@
          ORDER BY h.shares DESC, h.cusip
          LIMIT #{limit}
     </select>
+
+    <resultMap id="progressMap" type="com.moneymate.lab.LabProgressRow">
+        <constructor>
+            <arg column="topic_id" javaType="String"/>
+            <arg column="status" javaType="String"/>
+            <arg column="right_count" javaType="Integer"/>
+            <arg column="total_count" javaType="Integer"/>
+        </constructor>
+    </resultMap>
+
+    <select id="findProgress" resultMap="progressMap">
+        SELECT topic_id, status, right_count, total_count
+          FROM lab_progress
+         WHERE user_id = CAST(#{userId} AS uuid)
+         ORDER BY topic_id
+    </select>
+
+    <insert id="ensureUser">
+        INSERT INTO users (id) VALUES (CAST(#{userId} AS uuid))
+        ON CONFLICT (id) DO NOTHING
+    </insert>
+
+    <!-- 한 사용자·한 자료에 한 줄. 다 푼(done) 줄에 "열어 봤다(started)"가 뒤늦게 와도 되돌리지 않는다 -->
+    <insert id="upsertProgress">
+        INSERT INTO lab_progress (user_id, topic_id, status, right_count, total_count)
+        VALUES (CAST(#{userId} AS uuid), #{topicId}, #{status}, #{right,jdbcType=INTEGER}, #{total,jdbcType=INTEGER})
+        ON CONFLICT (user_id, topic_id) DO UPDATE
+           SET status = EXCLUDED.status,
+               right_count = EXCLUDED.right_count,
+               total_count = EXCLUDED.total_count,
+               updated_at = now()
+         WHERE NOT (lab_progress.status = 'done' AND EXCLUDED.status = 'started')
+    </insert>
 </mapper>
