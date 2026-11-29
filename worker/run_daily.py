@@ -396,6 +396,18 @@ def request_new_concepts(card_ids: list[int]) -> str:
 # 4. 탭 2 카드 ③ 지금은 갱신 (기준일 이후 주가·자료·오늘 배운 개념은 날마다 바뀐다)
 # ------------------------------------------------------------------
 
+def fill_quiz_bank(card_ids: list[int]) -> str:
+    """오늘 만든 카드의 개념 퀴즈를 문제 은행에 미리 채운다 (tutor/bank.py, 013). 실패해도 하루 작업은 실패로 치지 않는다:
+    은행이 비어 있어도 튜터는 그 자리에서 문제를 만들어 낸다. 월 한도 여유분을 넘으면 조용히 멈춘다."""
+    try:
+        from db import get_conn
+        from tutor import bank
+
+        return bank.fill_cards(get_conn, card_ids, limit=bank.DAILY_MAX)
+    except Exception as e:  # noqa: BLE001  채우기 때문에 하루 작업을 실패로 남기지 않는다
+        return f"건너뜀 ({e.__class__.__name__}: {e})"
+
+
 def load_published_reasons(conn) -> list[tuple[date, str, list[dict]]]:
     """가장 최근 13F 분기의 published 이유 카드 (분기, 티커, reasons JSON). 카드 ②는 분기마다 scripts/run_reasons.py 가 만든다."""
     return conn.execute(
@@ -464,6 +476,7 @@ def run(target: date, card_date: date, collect: bool = True, llm: bool = True) -
         if report.card_ids:
             run_step(report, "토론", debate_cards, report.card_ids)
             run_step(report, "개념 지도 새 용어 요청", request_new_concepts, report.card_ids)
+            run_step(report, "개념 퀴즈 은행 채우기", fill_quiz_bank, report.card_ids)
     if llm:  # --no-llm 이면 문장 없는 카드 ③으로 덮어쓰지 않게 건너뛴다
         run_step(report, "탭2 지금은", refresh_now_views, card_date)
     write_log(report)

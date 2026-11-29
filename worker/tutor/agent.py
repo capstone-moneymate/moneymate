@@ -120,7 +120,8 @@ class Session:
     card: str = ""
     card_id: int | None = None
     max_quizzes: int = MAX_QUIZZES  # 1-5 평가에서 상한 6 / 10 을 비교한다 (#238)
-    # 퀴즈를 만드는 함수 (세션, 개념, 종류) -> Quiz. 비우면 make_quiz (Haiku 출제). 1-5 평가는 미리 만든 퀴즈 은행을 쓴다 (#238)
+    # 퀴즈를 만드는 함수 (세션, 개념, 종류) -> Quiz. 비우면 make_quiz (Haiku 출제). 1-5 평가는 미리 만든 퀴즈 은행을 쓴다 (#238).
+    # 앱(tutor/api.py)은 문제 은행에서 꺼내는 tutor.bank.BankQuizMaker 를 쓴다 (013)
     quiz_maker: Callable | None = None
     messages: list = field(default_factory=list)
     status: str = "running"         # running / waiting(퀴즈 답 기다림) / done / error
@@ -218,7 +219,9 @@ def tool_ready(s: Session) -> dict:
     }
 
 
-def make_quiz(s: Session, concept: str, kind: str) -> qz.Quiz:
+def quiz_spec(s: Session, concept: str, kind: str) -> tuple[str, list[str] | None, list[str] | None]:
+    """이 세션에서 (개념, 종류) 퀴즈를 만들 때 넘기는 것: (개념 설명, 헷갈리는 쌍의 pair, 짝 맞추기의 terms).
+    낼 수 없는 종류면 QuizError. 문제 은행(tutor/bank.py)도 같은 값으로 문제를 찾는다."""
     desc = s.cmap.desc.get(concept, "")
     pair = terms = None
     if kind == "헷갈리는 쌍":
@@ -231,6 +234,11 @@ def make_quiz(s: Session, concept: str, kind: str) -> qz.Quiz:
         if len(others) < 2:
             raise qz.QuizError("짝 맞추기에 쓸 용어가 3개가 안 돼요. 다른 종류를 고르세요")
         terms = [concept, *others]
+    return desc, pair, terms
+
+
+def make_quiz(s: Session, concept: str, kind: str) -> qz.Quiz:
+    desc, pair, terms = quiz_spec(s, concept, kind)
     return qz.generate(kind, concept, desc, pair, terms, card_id=s.card_id)
 
 
