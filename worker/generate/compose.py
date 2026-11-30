@@ -634,7 +634,9 @@ def compose(source: dict, cls: ClassifyResult, card_date: date, concepts: list[C
     ids = [c.id for c in concepts]
     ref = f"{source.get('source_type')}:{source.get('source_key')}"
     regime = regime or regime_for_month(card_date.year, card_date.month)
-    user = build_user(source, cls, load_etf_rows(source.get("ticker")))
+    # ETF 움직임 카드는 자료(numbers)에 고른 ETF 의 변화가 이미 들어 있다 (etf_move_card.build_source 가 값 범위도 걸렀다)
+    etf_rows = [] if source.get("category") == "etf_move" else load_etf_rows(source.get("ticker"))
+    user = build_user(source, cls, etf_rows)
     if note := prompt_note(regime):
         user += "\n" + note
     run = _Run(

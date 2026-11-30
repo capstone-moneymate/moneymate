@@ -83,6 +83,8 @@ export interface CardDetail {
   sourcePublishedAt: string | null
   /** 유형 3 연결 종목 ← cards.ticker */
   ticker: string | null
+  /** 이어지는 분석 자료 id (LAB_TOPICS id) ← cards.model_info.select.lab. 없으면 null. 결과 화면의 이어 보기 버튼에 쓴다 */
+  labTopic?: string | null
   slides: Slide[]
   steps: Step[]
 }

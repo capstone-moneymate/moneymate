@@ -19,6 +19,7 @@ import java.time.OffsetDateTime;
  * @param sourcePublishedAt   raw_sources.published_at (DART 는 시각을 몰라 null)
  * @param sourcePublishedDate raw_sources.published_date (그 시장 날짜)
  * @param stepCount           steps 개수
+ * @param labTopic            cards.model_info.select.lab: 이어지는 분석 자료 id (worker generate/lab_link.py). 없으면 null
  */
 public record CardRow(
         long id,
@@ -33,5 +34,6 @@ public record CardRow(
         String sourceUrl,
         OffsetDateTime sourcePublishedAt,
         LocalDate sourcePublishedDate,
-        int stepCount) {
+        int stepCount,
+        String labTopic) {
 }

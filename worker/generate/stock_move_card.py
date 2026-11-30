@@ -2,10 +2,11 @@
 
 규칙 (팀 결정 2026-11-20, 탭 1 차트용):
 - 하루 카드 중 최소 1장은 차트를 그릴 수 있는 종목 카드(국내·미국 종목 ticker 가 있는 자료)여야 한다.
-- 종목 카드가 있으면 그중 선별 점수 1위 종목을 차트로 보여 준다 (chart_candidate).
-- 금리 발표처럼 종목 없는 거시 뉴스만 고른 날은 점수가 가장 낮은 카드를 빼고,
+- 차트로 쓸 종목 카드는 시가총액 하한(MIN_MARKET_CAP, 국내 종목) 이상이어야 한다 (is_big, 2026-12-01).
+  하한을 넘는 종목 카드가 있으면 그중 선별 점수 1위 종목을 차트로 보여 준다 (chart_candidate).
+- 하한을 넘는 종목 카드가 없는 날(거시 뉴스만 고른 날, 작은 회사 공시만 고른 날)은 점수가 가장 낮은 카드를 빼고,
   그날 시장 반응(거래량·수익률 점수)이 가장 컸던 국내 종목(시가총액 1조 원 이상 중)의 주가·거래량 움직임으로 만든 카드를 넣는다
-  (with_stock_card, top_reactor). 고른 카드가 3장보다 적으면 빼지 않고 더한다.
+  (with_stock_card, top_reactor). 고른 카드가 자리 수보다 적으면 빼지 않고 더한다.
 그래서 차트는 항상 하나 나오고, 차트를 누르면 그 카드뉴스로 이어진다.
 어느 카드가 차트 카드인지는 cards.model_info.select.chart = true 로 남긴다 (서버가 읽는다).
 
@@ -34,7 +35,9 @@ CATEGORY = "stock_move"
 VOLUME_LOOKBACK = 20  # 평소 거래량 = 직전 20거래일 평균
 MAX_SAME_DAY = 3
 STOCK_MARKETS = ("KR", "US")
-# 반응 1위 후보의 시가총액 하한 (원). 소형주 급등락(예: 11/18 오리콤 -16.88%)이 홈 차트가 되지 않게 (C 결정 2026-11-21).
+# 홈 차트 종목의 시가총액 하한 (원). 소형주 급등락(예: 11/18 오리콤 -16.88%)이 홈 차트가 되지 않게 (C 결정 2026-11-21).
+# 반응 1위 후보(top_reactor)와 공시 카드 중 차트 고르기(is_big, 2026-12-01) 둘 다에 쓴다.
+# 예전에는 반응 1위 후보에만 써서, 공시 카드가 있는 날은 작은 회사가 그대로 차트가 됐다 (11/26~28 사흘 연속).
 # 넘는 종목이 하나도 없거나 시가총액을 못 받으면 하한 없이 고른다 (차트는 항상 하나 나와야 한다).
 MIN_MARKET_CAP = 1_000_000_000_000
 
@@ -59,22 +62,42 @@ def is_stock_source(src: dict | None) -> bool:
 
 
 def is_stock_candidate(c: Candidate) -> bool:
-    return is_stock_source(c.extra.get("source"))
+    """홈 차트를 그릴 수 있는 종목 카드인가. extra["no_chart"] 가 있으면 아니다
+    (ETF 움직임 카드: 미국 종목이라 그날 가격이 DB 에 없을 수 있고, 주가가 아니라 보유 수량 이야기다)."""
+    return is_stock_source(c.extra.get("source")) and not c.extra.get("no_chart")
 
 
-def chart_candidate(cands: list[Candidate]) -> Candidate | None:
-    """종목 카드 중 선별 점수 1위 (동점은 source_select.rank_key: 거래량 → 수익률 → 최신순). 없으면 None."""
+def is_big(c: Candidate, caps: dict[str, float] | None, min_cap: float = MIN_MARKET_CAP) -> bool:
+    """홈 차트로 써도 되는 종목 카드인가: 국내 종목은 그날 시가총액이 min_cap 이상.
+
+    caps: {국내 ticker: 시가총액(원)} (market_caps). None 이면(못 받음) 하한을 보지 않는다.
+    미국 종목(8-K)은 탭 2 겹침 종목만 수집해 큰 회사뿐이라 하한을 보지 않는다.
+    """
+    if not is_stock_candidate(c):
+        return False
+    src = c.extra["source"]
+    if caps is None or src.get("market") != "KR":
+        return True
+    return caps.get(src["ticker"], 0) >= min_cap
+
+
+def chart_candidate(cands: list[Candidate], caps: dict[str, float] | None = None) -> Candidate | None:
+    """하한을 넘는 종목 카드 중 선별 점수 1위 (동점은 source_select.rank_key: 거래량 → 수익률 → 최신순).
+    하한을 넘는 카드가 없으면 종목 카드 전체에서 고른다 (차트는 항상 하나). 종목 카드가 없으면 None."""
     stocks = [c for c in cands if is_stock_candidate(c)]
-    return min(stocks, key=rank_key) if stocks else None
+    pool = [c for c in stocks if is_big(c, caps)] or stocks
+    return min(pool, key=rank_key) if pool else None
 
 
-def with_stock_card(picked: list[Candidate], filler: Candidate | None, max_n: int) -> list[Candidate]:
-    """종목 카드가 하나도 없으면 filler(시장 반응 1위 종목 움직임 카드)를 넣는다.
+def with_stock_card(picked: list[Candidate], filler: Candidate | None, max_n: int,
+                    caps: dict[str, float] | None = None, others: list[Candidate] | None = None) -> list[Candidate]:
+    """차트로 쓸 종목 카드(is_big)가 하나도 없으면 filler(시장 반응 1위 종목 움직임 카드)를 넣는다.
 
     자리가 차 있으면(max_n 장) 점수가 가장 낮은 카드를 뺀다. 순서는 원래 순서를 지키고 filler 는 맨 뒤.
-    이미 종목 카드가 있거나 filler 가 없으면 그대로.
+    이미 차트로 쓸 종목 카드가 있거나 filler 가 없으면 그대로.
+    others: picked 밖에서 같이 나가는 카드 (분석 자료 연결 카드). 차트 카드가 있는지 볼 때만 함께 본다.
     """
-    if filler is None or any(is_stock_candidate(c) for c in picked):
+    if filler is None or any(is_big(c, caps) for c in [*picked, *(others or [])]):
         return list(picked)
     if len(picked) < max_n:
         return [*picked, filler]
@@ -223,8 +246,13 @@ def stock_name(ticker: str) -> str:
         return ticker
 
 
+_CAPS: dict[date, dict[str, float]] = {}  # 하루 실행에서 여러 번 쓰므로 받은 값은 기억해 둔다 (못 받은 날은 다시 시도)
+
+
 def market_caps(day: date) -> dict[str, float] | None:
     """그날 국내 전 종목 시가총액 {ticker: 원} (pykrx). 못 받으면 None → 하한 없이 고른다."""
+    if day in _CAPS:
+        return _CAPS[day]
     try:
         from pykrx import stock
 
@@ -233,7 +261,8 @@ def market_caps(day: date) -> dict[str, float] | None:
         df = stock.get_market_cap(ymd(day), market="ALL")
         if df.empty:
             return None
-        return {kr_code(t): float(v) for t, v in zip(df.index.astype(str), df["시가총액"])}
+        _CAPS[day] = {kr_code(t): float(v) for t, v in zip(df.index.astype(str), df["시가총액"])}
+        return _CAPS[day]
     except Exception as e:  # noqa: BLE001 - 시가총액이 없어도 차트 카드는 만든다
         print(f"  시가총액을 못 받아 하한 없이 고릅니다: {type(e).__name__}: {e}")
         return None
@@ -263,13 +292,18 @@ def prepare(conn, target: date, scores: pd.DataFrame, exclude: set[str] = frozen
 
 
 def select_info(picked: list[Candidate], chart: Candidate | None) -> dict[int, dict]:
-    """{card_id: model_info.select} — 출제된 카드마다 선별 점수와 차트 카드 여부."""
+    """{card_id: model_info.select} — 출제된 카드마다 선별 점수와 차트 카드 여부.
+    분석 자료 탭과 이어지는 카드는 그 자료 id 를 lab 에 남긴다 (generate/lab_link.py. 없으면 키도 없다)."""
+    from generate.lab_link import lab_topic
+
     out = {}
     for c in picked:
         card_id = c.extra.get("card_id")
         if card_id:
             out[card_id] = {"score": c.score, "vol_score": c.vol_score, "ret_score": c.ret_score,
                             "stock": is_stock_candidate(c), "chart": c is chart}
+            if lab := lab_topic(c.extra.get("source")):
+                out[card_id]["lab"] = lab
     return out
 
 

@@ -3,6 +3,7 @@ import { Link } from 'react-router'
 import { useNewsHome, usePastNews } from '@/api/news'
 import { SHOW_TAB2 } from '@/components/BottomNav'
 import { Mate } from '@/components/Mate'
+import { labTopic } from '@/pages/lab/labData'
 import { StockChartCard } from '@/pages/tab1/StockChartCard'
 import type { NewsCardSummary, PastCard } from '@/types/news'
 
@@ -350,6 +351,9 @@ const NewsCard = ({ card, rank, completed }: NewsCardProps) => {
       <span className="foot">
         {card.theme && <span className="mm-chip gray">{card.theme}</span>}
         {SHOW_TAB2 && card.type === 3 && <span className="mm-chip butter">13F·ETF 연결</span>}
+        {card.labTopic && labTopic(card.labTopic) && (
+          <span className="mm-chip gray">분석 자료 연결</span>
+        )}
         {completed ? (
           <span className="mm-chip ok">학습 완료</span>
         ) : (

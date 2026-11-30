@@ -41,6 +41,11 @@ export interface NewsCardSummary {
   sourcePublishedAt: string | null
   /** 학습 단계 수 ← 그 카드의 steps 개수 */
   stepCount: number
+  /**
+   * 이어지는 분석 자료 id (pages/lab/labData.ts 의 LAB_TOPICS id) ← cards.model_info.select.lab.
+   * 하루 카드 중 한 장은 분석 자료 탭과 이어진다 (worker generate/lab_link.py). 이어지는 자료가 없으면 null
+   */
+  labTopic?: string | null
 }
 
 /** 종목 차트의 일봉 하나 ← prices */
