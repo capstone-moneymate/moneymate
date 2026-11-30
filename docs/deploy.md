@@ -34,6 +34,7 @@
 **주의할 점**
 - `NEWS_INCLUDE_PENDING=true`(기본값): 검수 전 pending 카드도 보인다. 검수 후 `.env` 에 `NEWS_INCLUDE_PENDING=false`.
 - HTTPS (2026-12-01): 도메인을 사지 않고 DuckDNS 무료 주소 `moneymate2026.duckdns.org`(C 계정, A 레코드 → EC2 IP)에 caddy 가 인증서를 받는다. EC2 IP 가 바뀌면(인스턴스 중지·시작, 재부팅은 그대로) duckdns.org 에서 그 주소의 IP 를 새 IP 로 바꾼다. 주소를 바꾸려면 `.env` 에 `SITE_HOST=<새 주소>` 를 넣고 다시 띄운다. 인증서는 `caddy_data` 볼륨에 남으니 `docker compose down -v` 를 하지 않는다(Let's Encrypt 발급 횟수 제한).
+- 캐시 (2026-12-01): `index.html`(과 SPA 경로)은 `Cache-Control: no-cache` 라 배포하면 브라우저가 바로 새 화면을 받는다. 해시가 붙은 `/assets/` 만 30일 캐시 (web/nginx.conf).
 - 세션 쿠키는 `SESSION_COOKIE_SECURE=true`(기본값, HTTPS 에서만 오간다). caddy 없이 HTTP 로만 띄울 때는 `.env` 에 false.
 - scheduler 는 매일 Claude 를 부른다. 비용 상한은 `.env` 의 `LLM_MONTHLY_LIMIT_USD`.
 - 기술확정안의 S3 + CloudFront, Secrets Manager, GitHub Actions 자동 배포는 하지 않았다 (시간 부족).
