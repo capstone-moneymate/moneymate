@@ -1,0 +1,12 @@
+# 배포(EC2) 맨 앞의 HTTPS. docker-compose.prod.yml 의 caddy 서비스가 읽는다.
+# SITE_HOST(기본 moneymate2026.duckdns.org, DuckDNS 무료 주소 → EC2 IP)에 Let's Encrypt 인증서를
+# 자동으로 받고 갱신한다. 받은 인증서는 caddy_data 볼륨에 남아 다시 빌드해도 새로 받지 않는다.
+{$SITE_HOST} {
+	encode gzip
+	reverse_proxy web:80
+}
+
+# IP 주소(http://13.239.250.95)나 다른 이름으로 들어오면 https 주소로 보낸다
+http:// {
+	redir https://{$SITE_HOST}{uri} permanent
+}

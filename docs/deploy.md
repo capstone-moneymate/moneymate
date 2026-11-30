@@ -2,19 +2,20 @@
 
 # 배포 (AWS EC2 + Docker Compose)
 
-**한 줄 설명**: EC2 한 대에서 `docker-compose.yml` + `docker-compose.prod.yml` 로 db·judge·server·web·scheduler 5개 컨테이너를 띄운다.
+**한 줄 설명**: EC2 한 대에서 `docker-compose.yml` + `docker-compose.prod.yml` 로 caddy·db·judge·server·web·scheduler 6개 컨테이너를 띄운다. 접속 주소는 `https://moneymate2026.duckdns.org`.
 
 **구성**
 
 | 컨테이너 | 하는 일 | 밖에 열림 |
 | --- | --- | --- |
-| web (nginx) | web 빌드(dist)를 보내고 `/api` 를 server:8080 으로 넘긴다 (web/nginx.conf) | 80 |
+| caddy | HTTPS. `SITE_HOST`(기본 `moneymate2026.duckdns.org`)에 Let's Encrypt 인증서를 자동으로 받고 갱신해 web:80 으로 넘긴다. IP 주소로 들어오면 https 주소로 보낸다 (caddy/Caddyfile) | 80·443 |
+| web (nginx) | web 빌드(dist)를 보내고 `/api` 를 server:8080 으로 넘긴다 (web/nginx.conf) | X |
 | server (Spring) | API. `DB_HOST=db`, `JUDGE_API_URL=http://judge:8000` | X |
 | judge (FastAPI) | 판단 채점. 인증이 없어서 절대 밖에 열지 않는다 | X |
 | db (PostgreSQL 16) | 데이터. 첫 실행 때 db/migrations 자동 적용 | X |
 | scheduler (worker) | `run_daily.py --schedule`, 매일 08:00 KST + 평일 15:40(16:10·17:10 재시도) 그날 국내 가격 | X |
 
-**현재 환경**: AWS 무료 플랜(크레딧, 리전은 시드니 ap-southeast-2로 고정), t3.small(2GB) + 스왑 2GB, Ubuntu 24.04, gp3 30GB. 보안 그룹은 22(관리자 IP만)·80. 예산 알림 월 $15.
+**현재 환경**: AWS 무료 플랜(크레딧, 리전은 시드니 ap-southeast-2로 고정), t3.small(2GB) + 스왑 2GB, Ubuntu 24.04, gp3 30GB. 보안 그룹은 22(관리자 IP만)·80·443. 예산 알림 월 $15.
 
 **처음 배포**
 1. EC2에 Docker 설치(`curl -fsSL https://get.docker.com | sudo sh`), 스왑 2GB, `timedatectl set-timezone Asia/Seoul`
@@ -32,8 +33,9 @@
 
 **주의할 점**
 - `NEWS_INCLUDE_PENDING=true`(기본값): 검수 전 pending 카드도 보인다. 검수 후 `.env` 에 `NEWS_INCLUDE_PENDING=false`.
-- HTTP(IP 주소)로 시연하므로 `SESSION_COOKIE_SECURE=false`. HTTPS 를 붙이면 true.
+- HTTPS (2026-12-01): 도메인을 사지 않고 DuckDNS 무료 주소 `moneymate2026.duckdns.org`(C 계정, A 레코드 → EC2 IP)에 caddy 가 인증서를 받는다. EC2 IP 가 바뀌면(인스턴스 중지·시작, 재부팅은 그대로) duckdns.org 에서 그 주소의 IP 를 새 IP 로 바꾼다. 주소를 바꾸려면 `.env` 에 `SITE_HOST=<새 주소>` 를 넣고 다시 띄운다. 인증서는 `caddy_data` 볼륨에 남으니 `docker compose down -v` 를 하지 않는다(Let's Encrypt 발급 횟수 제한).
+- 세션 쿠키는 `SESSION_COOKIE_SECURE=true`(기본값, HTTPS 에서만 오간다). caddy 없이 HTTP 로만 띄울 때는 `.env` 에 false.
 - scheduler 는 매일 Claude 를 부른다. 비용 상한은 `.env` 의 `LLM_MONTHLY_LIMIT_USD`.
 - 기술확정안의 S3 + CloudFront, Secrets Manager, GitHub Actions 자동 배포는 하지 않았다 (시간 부족).
 
-**확인 순서**: `docker compose ... ps` 가 모두 Up → `curl http://<IP>/` 200 → `curl http://<IP>/api/news/home?userId=<UUID>` 200 → 다음 날 08:00 뒤 `docker logs moneymate-scheduler`.
+**확인 순서**: `docker compose ... ps` 가 모두 Up → `curl -I http://<IP>/` 가 https 주소로 301 → `curl https://<SITE_HOST>/` 200 → `curl https://<SITE_HOST>/api/news/home?userId=<UUID>` 200 → `docker logs moneymate-caddy` 에 certificate obtained successfully → 다음 날 08:00 뒤 `docker logs moneymate-scheduler`.
