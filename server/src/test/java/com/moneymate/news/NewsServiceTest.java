@@ -44,7 +44,7 @@ class NewsServiceTest {
 
     static CardRow card(long id, String sourceType, String issuer, OffsetDateTime at, LocalDate date) {
         return new CardRow(id, 2, LocalDate.of(2026, 11, 6), "기준금리 동결", "금리", null, SLIDES,
-                sourceType, issuer, "https://www.bok.or.kr/", at, date, 5);
+                sourceType, issuer, "https://www.bok.or.kr/", at, date, 5, null);
     }
 
     @BeforeEach
@@ -213,9 +213,9 @@ class NewsServiceTest {
         LocalDate homeDate = LocalDate.of(2026, 11, 6);
         when(repo.findLatestCardDate(TODAY, false)).thenReturn(Optional.of(homeDate));
         CardRow older = new CardRow(1, 1, LocalDate.of(2026, 11, 4), "환율 1,400원", "환율", null, SLIDES,
-                null, null, null, null, null, 4);
+                null, null, null, null, null, 4, null);
         CardRow newer = new CardRow(2, 2, LocalDate.of(2026, 11, 5), "유가 급등", "원자재", null, SLIDES,
-                null, null, null, null, null, 5);
+                null, null, null, null, null, 5, null);
         when(repo.findCardsBefore(eq(homeDate), eq(false), org.mockito.ArgumentMatchers.anyInt()))
                 .thenReturn(List.of(newer, older));
         when(repo.findCompletedCardIds(USER, List.of(2L, 1L))).thenReturn(List.of(1L));
@@ -303,7 +303,7 @@ class NewsServiceTest {
     void cardDetailCamelCasesAndHidesAnswers() {
         when(repo.findCard(3L, false)).thenReturn(Optional.of(
                 new CardRow(3, 3, LocalDate.of(2026, 11, 6), "HBM 공급 계약", "AI·반도체", "NVDA", SLIDES,
-                        "dart", "SK하이닉스", "https://dart.fss.or.kr/", null, LocalDate.of(2026, 11, 6), 3)));
+                        "dart", "SK하이닉스", "https://dart.fss.or.kr/", null, LocalDate.of(2026, 11, 6), 3, "aetf")));
         when(repo.findSteps(3L)).thenReturn(List.of(
                 new StepRow(10, 1, "causal_order", """
                         {"concept_ids":["hbm_demand","memory_price"],"question":"순서대로 놓아 보세요",
@@ -324,6 +324,7 @@ class NewsServiceTest {
         assertThat(d.id()).isEqualTo("3");
         assertThat(d.type()).isEqualTo(3);
         assertThat(d.ticker()).isEqualTo("NVDA");
+        assertThat(d.labTopic()).isEqualTo("aetf");   // cards.model_info.select.lab 그대로
         assertThat(d.sourceName()).isEqualTo("DART · SK하이닉스");
         assertThat(d.slides()).hasSize(2);
         assertThat(d.slides().get(0)).containsEntry("label", "무슨 일이 있었나요?");

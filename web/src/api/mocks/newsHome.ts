@@ -97,6 +97,7 @@ export const newsHomeMock: NewsHome = {
       sourceUrl: 'https://dart.fss.or.kr/',
       sourcePublishedAt: '2026-10-08T07:40:00Z',
       stepCount: 3,
+      labTopic: 'aetf',
     },
     {
       id: 'mock-kospi-3up',

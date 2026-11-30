@@ -16,7 +16,7 @@ public final class NewsDtos {
     public record MarketIndex(String code, String name, double value, Double chgPct, String date) {
     }
 
-    /** 홈에 보이는 카드 한 건. */
+    /** 홈에 보이는 카드 한 건. labTopic 은 이어지는 분석 자료 id (web labData.ts 의 LAB_TOPICS id), 없으면 null. */
     public record NewsCardSummary(
             String id,
             int type,
@@ -26,7 +26,8 @@ public final class NewsDtos {
             String sourceName,
             String sourceUrl,
             String sourcePublishedAt,
-            int stepCount) {
+            int stepCount,
+            String labTopic) {
     }
 
     /** 지난 뉴스 한 건: 홈 카드와 같은 내용 + 그 카드의 날짜(cards.card_date, YYYY-MM-DD). */
@@ -73,6 +74,7 @@ public final class NewsDtos {
     /**
      * GET /api/cards/{id}. slides·steps 는 DB JSON 의 키를 camelCase 로 바꾼 것.
      * steps 의 각 항목은 {id, no, kind, conceptIds, ...kind 별 content} 이고 정답은 없다.
+     * labTopic 은 이어지는 분석 자료 id (없으면 null). 결과 화면이 "분석 자료에서 이어 보기" 버튼에 쓴다.
      */
     public record CardDetail(
             String id,
@@ -83,6 +85,7 @@ public final class NewsDtos {
             String sourceUrl,
             String sourcePublishedAt,
             String ticker,
+            String labTopic,
             List<Map<String, Object>> slides,
             List<Map<String, Object>> steps) {
     }

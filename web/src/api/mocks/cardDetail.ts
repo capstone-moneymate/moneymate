@@ -100,6 +100,7 @@ export const cardDetailMocks: Record<string, CardDetail> = {
     sourceUrl: 'https://dart.fss.or.kr/',
     sourcePublishedAt: '2026-10-08T07:40:00Z',
     ticker: 'NVDA',
+    labTopic: 'aetf',
     slides: [
       {
         label: '무슨 일이 있었나요?',

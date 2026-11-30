@@ -3,6 +3,7 @@ import { useCard } from '@/api/cards'
 import { useGhost } from '@/api/ghost'
 import { SHOW_TAB2 } from '@/components/BottomNav'
 import { Mate } from '@/components/Mate'
+import { labTopic } from '@/pages/lab/labData'
 import { reviewLabel, useReviewDate, withReview } from '@/lib/review'
 import { useLearnStore } from '@/store/learnStore'
 import type { AnswerResult, CardDetail } from '@/types/card'
@@ -15,7 +16,7 @@ import { VerdictIcon } from '@/pages/tab1/steps/AnswerFeedback'
 /**
  * 결과 화면 (UI 시안 app.html 의 완료 화면): 마스코트와 완료 문구, 점수 세 칸(종합·개념 이해도·적용 판단),
  * 오늘 한 것, 지난번과 비교, AI 피드백. 방금 다 풀고 들어오면 '잘했어요!' 축하 화면이 잠깐 덮는다
- * → 13F·ETF로 (유형 3은 종목 상세로)
+ * → 분석 자료와 이어지는 카드(card.labTopic)는 그 자료로 이어 보기, 아니면 홈으로 (탭2를 켜면 13F·ETF로, 유형 3은 종목 상세로)
  * 이 카드를 이전에 끝까지 푼 적이 있으면 지난번과 이번을 나란히 보여 준다 (고스트 비교, 추가 구현 2-6)
  */
 export const ResultPage = () => {
@@ -55,14 +56,18 @@ export const ResultPage = () => {
   // 채점된 단계가 하나도 없으면(판단 채점 실패·한도 초과뿐인 유형 3 등) 점수 대신 '-'
   const total = parts.length ? Math.round(parts.reduce((a, b) => a + b, 0) / parts.length) : null
 
+  // 분석 자료와 이어지는 카드: 방금 본 자료를 읽는 법을 분석 자료 탭에서 이어 배운다 (모르는 id 면 버튼을 만들지 않는다)
+  const lab = !review && card.labTopic ? labTopic(card.labTopic) : undefined
   const primary = review
     ? { to: '/mypage', label: '학습 달력으로' }
-    : !SHOW_TAB2
-      ? // 탭2를 숨긴 동안에는 홈으로 돌아가는 버튼 하나만 둔다
-        { to: '/', label: '홈으로' }
-      : card.type === 3 && card.ticker
-        ? { to: `/etf?ticker=${card.ticker}`, label: `${card.ticker} 종목 상세로 이어 보기` }
-        : { to: '/etf', label: '13F·ETF로 실제 행동 복습하기' }
+    : lab
+      ? { to: `/lab/topic/${lab.id}`, label: `분석 자료에서 ${lab.name} 이어 보기` }
+      : !SHOW_TAB2
+        ? // 탭2를 숨긴 동안에는 홈으로 돌아가는 버튼 하나만 둔다
+          { to: '/', label: '홈으로' }
+        : card.type === 3 && card.ticker
+          ? { to: `/etf?ticker=${card.ticker}`, label: `${card.ticker} 종목 상세로 이어 보기` }
+          : { to: '/etf', label: '13F·ETF로 실제 행동 복습하기' }
 
   return (
     <div className="relative flex h-full flex-col overflow-hidden">
@@ -112,7 +117,7 @@ export const ResultPage = () => {
         <Link to={primary.to} className="mm-btn">
           {primary.label}
         </Link>
-        {SHOW_TAB2 && !review && (
+        {(SHOW_TAB2 || lab) && !review && (
           <Link to="/" className="mm-textbtn leading-10">
             홈으로
           </Link>

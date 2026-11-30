@@ -6,14 +6,14 @@ import pandas as pd
 
 import run_daily as rd
 from compute.source_select import Candidate
-from generate.stock_move_card import (average_volume, build_source, chart_candidate, is_stock_source,
-                                      select_info, top_reactor, with_stock_card)
+from generate.stock_move_card import (MIN_MARKET_CAP, average_volume, build_source, chart_candidate, is_big,
+                                      is_stock_source, select_info, top_reactor, with_stock_card)
 
 KST = ZoneInfo("Asia/Seoul")
 
 
-def cand(key, vol, ret, ticker=None, market=None, price=False):
-    src = {"title": key, "ticker": ticker, "market": market}
+def cand(key, vol, ret, ticker=None, market=None, price=False, **src_extra):
+    src = {"title": key, "ticker": ticker, "market": market, **src_extra}
     return Candidate(key, key, datetime(2026, 11, 17, 9, tzinfo=KST), vol_score=vol, ret_score=ret,
                      start_concept="x", is_price_card=price, extra={"source": src})
 
@@ -58,6 +58,52 @@ def test_with_stock_card_adds_when_room_or_empty():
     assert with_stock_card([a], filler, 3) == [a, filler]
     assert with_stock_card([], filler, 3) == [filler]  # 자료가 하나도 없는 날에도 차트는 나온다
     assert with_stock_card([a], None, 3) == [a]        # 고를 종목이 없으면 그대로
+
+
+# --- 시가총액 하한 (2026-12-01: 공시 카드에서 차트를 고를 때도 본다) ---
+
+CAPS = {"000660": 400e12, "111110": 0.2e12, "222220": 0.9e12, "123450": 5e12}  # 원. 하한은 1조
+
+
+def test_is_big_kr_needs_cap_us_and_unknown_caps_pass():
+    assert MIN_MARKET_CAP == 1e12
+    small, big = cand("작은회사", 3, 3, "111110", "KR"), cand("하이닉스", 1, 1, "000660", "KR")
+    assert not is_big(small, CAPS) and is_big(big, CAPS)
+    assert not is_big(cand("상장 첫날", 3, 3, "999990", "KR"), CAPS)  # 시가총액 표에 없으면 작은 것으로 본다
+    assert is_big(cand("엔비디아", 1, 1, "NVDA", "US"), CAPS)          # 미국 종목은 하한을 보지 않는다
+    assert is_big(small, None)                                         # 시가총액을 못 받은 날은 하한을 보지 않는다
+    assert not is_big(cand("금리", 3, 3), CAPS)                        # 종목 카드가 아니다
+    etf = cand("ETF 움직임", 0, 0, "NVDA", "US", price=True)
+    etf.extra["no_chart"] = True
+    assert not is_big(etf, CAPS)                                       # ETF 움직임 카드는 차트 후보가 아니다
+
+
+def test_chart_candidate_prefers_big_over_higher_score_small():
+    small = cand("작은회사", 3, 3, "111110", "KR")  # 6점이지만 2천억
+    big = cand("하이닉스", 1, 1, "000660", "KR")    # 2점, 400조 → 차트
+    assert chart_candidate([small, big], CAPS) is big
+    assert chart_candidate([small, big]) is small   # 시가총액을 못 받으면 예전처럼 점수 1위
+
+
+def test_chart_candidate_falls_back_to_small_when_no_big():
+    a, b = cand("A", 2, 1, "111110", "KR"), cand("B", 3, 3, "222220", "KR")  # 둘 다 하한 아래
+    assert chart_candidate([a, b], CAPS) is b  # 차트는 항상 하나: 종목 카드 전체에서 점수 1위
+
+
+def test_with_stock_card_swaps_lowest_when_only_small_stocks():
+    a, b, c = cand("A", 3, 3, "111110", "KR"), cand("B", 2, 2, "222220", "KR"), cand("금리", 1, 1)
+    filler = cand("반응1위", 3, 2, "123450", "KR", price=True)
+    assert with_stock_card([a, b, c], filler, 3, CAPS) == [a, b, filler]   # 최하위(금리 2점)를 뺀다
+    assert with_stock_card([a, b], filler, 3, CAPS) == [a, b, filler]      # 자리가 있으면 더한다
+    big = cand("하이닉스", 1, 1, "000660", "KR")
+    assert with_stock_card([a, big, c], filler, 3, CAPS) == [a, big, c]    # 하한을 넘는 종목 카드가 있으면 그대로
+
+
+def test_with_stock_card_counts_linked_card_as_chart_card():
+    a, b = cand("A", 3, 3, "111110", "KR"), cand("금리", 1, 1)
+    filler = cand("반응1위", 3, 2, "123450", "KR", price=True)
+    linked = cand("하이닉스 실적", 2, 2, "000660", "KR")  # 분석 자료 연결 카드가 큰 회사면 그것이 차트가 된다
+    assert with_stock_card([a, b], filler, 3, CAPS, [linked]) == [a, b]
 
 
 def scores(rows):
@@ -138,11 +184,32 @@ def test_select_info_marks_only_chart_card():
     }
 
 
+def etf_cand():
+    c = cand("ETF 움직임", 0, 0, "NVDA", "US", price=True, source_type="price", category="etf_move")
+    c.extra["no_chart"] = True
+    return c
+
+
+def test_select_info_adds_lab_topic_for_linked_cards():
+    earn = cand("하이닉스 실적", 2, 2, "000660", "KR", source_type="dart", category="earnings")
+    fomc = cand("FOMC", 3, 3, source_type="macro", category="fomc")
+    etf = etf_cand()
+    buyback = cand("자사주", 1, 1, "111110", "KR", source_type="dart", category="buyback")
+    for i, c in enumerate([earn, fomc, etf, buyback], 21):
+        c.extra["card_id"] = i
+    info = select_info([earn, fomc, etf, buyback], earn)
+    assert [info[i].get("lab") for i in (21, 22, 23, 24)] == ["aern", "amacro", "aetf", None]
+    assert "lab" not in info[24]                                      # 이어지는 자료가 없으면 키도 없다
+    assert info[23]["stock"] is False and info[23]["chart"] is False  # ETF 카드는 차트 후보가 아니다
+
+
 # --- run_daily 연결 ---
 
-def pipeline(monkeypatch, tmp_path, cands, filler):
+def pipeline(monkeypatch, tmp_path, cands, filler, etf=None, caps=None):
     calls = []
     monkeypatch.setattr(rd, "LOG_PATH", tmp_path / "run_daily.jsonl")
+    monkeypatch.setattr(rd, "load_caps", lambda t: caps)
+    monkeypatch.setattr(rd, "etf_move_candidate", lambda t, p: calls.append("etf_move") or etf)
     monkeypatch.setattr(rd, "score_sources", lambda d: cands)
     monkeypatch.setattr(rd, "classify_candidates", lambda c: c)
     monkeypatch.setattr(rd, "stock_move_candidate", lambda t, p: calls.append("stock_move") or filler)
@@ -155,12 +222,13 @@ def pipeline(monkeypatch, tmp_path, cands, filler):
 
 
 def test_run_macro_only_day_swaps_lowest_for_reactor(monkeypatch, tmp_path):
-    macro = [cand("금리", 3, 3), cand("고용", 2, 1), cand("물가", 1, 1)]
+    # 이어지는 자료도 ETF 카드도 없는 날: 선별 카드로 4장을 채우고, 종목 카드가 없어 최하위를 반응 1위로 바꾼다
+    macro = [cand("금리", 3, 3), cand("고용", 2, 1), cand("물가", 1, 1), cand("환율", 1, 0)]
     filler = cand("반응1위", 3, 2, "123450", "KR", price=True)
     calls = pipeline(monkeypatch, tmp_path, macro, filler)
     rd.run(date(2026, 11, 17), date(2026, 11, 18), collect=False)
-    assert calls[:2] == ["stock_move", ("compose", ["금리", "고용", "반응1위"])]
-    assert calls[2] == "chart"
+    assert calls[:3] == ["etf_move", "stock_move", ("compose", ["금리", "고용", "물가", "반응1위"])]
+    assert calls[3] == "chart"
 
 
 def test_run_with_stock_card_does_not_look_for_reactor(monkeypatch, tmp_path):
@@ -169,6 +237,50 @@ def test_run_with_stock_card_does_not_look_for_reactor(monkeypatch, tmp_path):
     rd.run(date(2026, 11, 17), date(2026, 11, 18), collect=False)
     assert "stock_move" not in calls
     assert ("compose", ["금리", "하이닉스"]) in calls
+
+
+def test_run_puts_linked_source_last_and_fills_three_from_the_rest(monkeypatch, tmp_path):
+    # 하루 4장 = 선별 3장 + 분석 자료 연결 카드 1장. 실적 공시가 있으면 ETF 카드는 찾지 않는다
+    a = cand("자사주A", 3, 3, "000660", "KR", source_type="dart", category="buyback")        # 6
+    b = cand("수주B", 3, 2, "222220", "KR", source_type="dart", category="supply_contract")   # 5
+    c = cand("수주C", 2, 2, "111110", "KR", source_type="dart", category="supply_contract")   # 4
+    d = cand("자사주D", 2, 1, "333330", "KR", source_type="dart", category="buyback")         # 3 → 자리가 없어 빠진다
+    low = cand("실적E", 1, 1, "444440", "KR", source_type="dart", category="earnings")        # 2
+    top = cand("실적F", 1, 2, "555550", "KR", source_type="dart", category="earnings")        # 3 → 연결 카드
+    calls = pipeline(monkeypatch, tmp_path, [a, b, c, d, low, top], None, caps=CAPS)
+    rd.run(date(2026, 11, 17), date(2026, 11, 18), collect=False)
+    assert "etf_move" not in calls and "stock_move" not in calls
+    assert ("compose", ["자사주A", "수주B", "수주C", "실적F"]) in calls
+
+
+def test_run_without_linked_source_adds_etf_card(monkeypatch, tmp_path):
+    a = cand("자사주A", 3, 3, "000660", "KR", source_type="dart", category="buyback")
+    b = cand("수주B", 3, 2, "222220", "KR", source_type="dart", category="supply_contract")
+    calls = pipeline(monkeypatch, tmp_path, [a, b], None, etf=etf_cand(), caps=CAPS)
+    rd.run(date(2026, 11, 17), date(2026, 11, 18), collect=False)
+    assert calls[0] == "etf_move" and "stock_move" not in calls
+    assert ("compose", ["자사주A", "수주B", "ETF 움직임"]) in calls
+
+
+def test_run_small_cap_disclosures_get_big_reactor_for_chart(monkeypatch, tmp_path):
+    # 11/26~28 처럼 작은 회사 공시만 고른 날: 선별 3장 중 최하위를 빼고 시가총액 하한을 넘는 반응 1위 종목 카드를 넣는다
+    a = cand("수주A", 3, 3, "111110", "KR", source_type="dart", category="supply_contract")  # 2천억
+    b = cand("자사주B", 3, 2, "222220", "KR", source_type="dart", category="buyback")        # 9천억
+    c = cand("수주C", 2, 1, "333330", "KR", source_type="dart", category="supply_contract")  # 표에 없음
+    filler = cand("반응1위", 3, 2, "123450", "KR", price=True)
+    calls = pipeline(monkeypatch, tmp_path, [a, b, c], filler, etf=etf_cand(), caps=CAPS)
+    rd.run(date(2026, 11, 17), date(2026, 11, 18), collect=False)
+    assert ("compose", ["수주A", "자사주B", "반응1위", "ETF 움직임"]) in calls
+
+
+def test_split_linked_drops_same_company_from_the_rest():
+    earn = cand("하이닉스 실적", 3, 3, "000660", "KR", source_type="dart", category="earnings")
+    same = cand("하이닉스 자사주", 3, 2, "000660", "KR", source_type="dart", category="buyback")
+    other = cand("수주", 1, 1, "111110", "KR", source_type="dart", category="supply_contract")
+    earn.event_key = same.event_key = "000660"
+    linked, rest = rd.split_linked([same, earn, other])
+    assert linked is earn and rest == [other]
+    assert rd.split_linked([same, other]) == (None, [same, other])
 
 
 def test_run_without_any_source_still_makes_chart_card(monkeypatch, tmp_path):
@@ -187,6 +299,7 @@ def test_ensure_chart_card_retries_when_stock_compose_failed(monkeypatch):
     filler = cand("반응1위", 3, 2, "123450", "KR", price=True)
     seen, saved = [], []
     monkeypatch.setattr(rd, "stock_move_candidate", lambda t, p: seen.append([c.event_key for c in p]) or filler)
+    monkeypatch.setattr(rd, "load_caps", lambda t: None)
 
     def fake_compose(p, d):
         p[0].extra["card_id"] = 13
@@ -206,6 +319,39 @@ def test_ensure_chart_card_marks_existing_stock_card(monkeypatch):
     nvda.extra["card_id"] = 12
     saved = []
     monkeypatch.setattr(rd, "stock_move_candidate", lambda t, p: (_ for _ in ()).throw(AssertionError("안 불려야 함")))
+    monkeypatch.setattr(rd, "load_caps", lambda t: None)
     monkeypatch.setattr(smc, "save_select_info", lambda info: saved.append(info))
     assert rd.ensure_chart_card([nvda], date(2026, 11, 17), date(2026, 11, 18)) == []
     assert saved == [{12: {"score": 5, "vol_score": 3, "ret_score": 2, "stock": True, "chart": True}}]
+
+
+def _no_reactor(t, p):
+    raise AssertionError("반응 1위 종목을 다시 찾으면 안 된다")
+
+
+def test_ensure_chart_card_marks_big_stock_not_higher_score_small(monkeypatch):
+    import generate.stock_move_card as smc
+
+    small = cand("작은회사", 3, 3, "111110", "KR")
+    big = cand("반응1위", 3, 2, "123450", "KR", price=True)
+    small.extra["card_id"], big.extra["card_id"] = 31, 32
+    saved = []
+    monkeypatch.setattr(rd, "stock_move_candidate", _no_reactor)
+    monkeypatch.setattr(rd, "load_caps", lambda t: CAPS)
+    monkeypatch.setattr(smc, "save_select_info", lambda info: saved.append(info))
+    assert rd.ensure_chart_card([small, big], date(2026, 11, 17), date(2026, 11, 18)) == []
+    assert saved[0][32]["chart"] is True and saved[0][31]["chart"] is False
+
+
+def test_ensure_chart_card_does_not_make_second_move_card(monkeypatch):
+    """하한을 넘는 종목이 없어 하한 없이 고른 움직임 카드가 이미 있으면 또 만들지 않는다 (그 카드가 차트)."""
+    import generate.stock_move_card as smc
+
+    move = cand("작은 반응1위", 3, 3, "111110", "KR", price=True)
+    move.extra["card_id"] = 41
+    saved = []
+    monkeypatch.setattr(rd, "stock_move_candidate", _no_reactor)
+    monkeypatch.setattr(rd, "load_caps", lambda t: CAPS)
+    monkeypatch.setattr(smc, "save_select_info", lambda info: saved.append(info))
+    assert rd.ensure_chart_card([move], date(2026, 11, 17), date(2026, 11, 18)) == []
+    assert saved[0][41]["chart"] is True
