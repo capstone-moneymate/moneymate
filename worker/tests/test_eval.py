@@ -1,6 +1,8 @@
 """1-5 가상 학습자 평가 (#238). 실제 API·DB 없이 손으로 만든 퀴즈 은행으로 본다."""
+import json
 import random
 from dataclasses import asdict
+from types import SimpleNamespace
 
 import pytest
 
@@ -222,7 +224,9 @@ def test_summarize_empty_test_is_none_and_inputs_split(tmp_path):
 def test_grid_counts():
     g = rn.grid()
     agent_cells = [x for x in g if x["condition"].startswith("agent")]
-    assert len(agent_cells) == 11 and all(x["prior"] for x in agent_cells)   # 11칸 × 16 = 176 세션 (#285 예전 규칙 비교 3칸)
+    assert len(agent_cells) == 12 and all(x["prior"] for x in agent_cells)   # 12칸 × 16 (#285 예전 규칙 비교 3칸, #319 진단 1칸)
+    assert {x["condition"] for x in g if x["setting"] == "diag"} == {"fixed", "rules", "agent", rn.PLAIN}
+    assert all(x["p_learn"] == 0.0 for x in g if x["setting"] == "diag")
     assert {x["prereq_effect"] for x in agent_cells if x["condition"] == "agent_prereq_first"} == {1.0, 0.5, 0.0}
     assert all(x["conf_noise"] is None for x in g if x["setting"] != "conf")   # 확신은 conf 설정에서만
     assert {x["conf_noise"] for x in g if x["setting"] == "conf"} == {0.0, 0.4}
@@ -230,6 +234,11 @@ def test_grid_counts():
     assert rn.cell("main", "rules", 0.5, prior=False) in g
     assert {x["slip"] for x in g if x["setting"] == "slip"} == {0.05, 0.2, 0.3}
     assert not any(x["setting"] in ("sens", "slip") and x["condition"].startswith("agent") for x in g)
+
+
+def test_run_one_records_end_belief_and_hidden_state():
+    row = rn.run_one(ag.ConceptMap(SCOPE, {}, EDGES), CARD_BANK, 1, "기초만 앎", 0, rn.cell("diag", "rules", 0.5, p_learn=0.0))
+    assert set(row["end_p"]) == set(SCOPE) and row["end_known"] == ["가"]   # 배울 확률 0: 처음 상태 그대로
 
 
 def test_old_rows_are_skipped(tmp_path):
@@ -298,3 +307,80 @@ def test_run_one_prior_start_p():
     cold = rn.run_one(cmap, CARD_BANK, 1, "거의 앎", 0, rn.cell("main", "fixed", 0.5, prior=False))
     assert cold["start_p"] == {c: bkt.DEFAULT.p_init for c in SCOPE} and "prior_record" not in cold
     assert warm["start_p"]["가"] > bkt.DEFAULT.p_init and len(warm["prior_record"]) == 3   # 은행에 개념마다 용어 뜻 1개뿐
+
+
+# --- 그냥 LLM (#319) ---
+
+def _use(name, uid, **inp):
+    d = {"type": "tool_use", "id": uid, "name": name, "input": inp}
+    return SimpleNamespace(**d, to_dict=lambda d=d: d)
+
+
+def _plain_script(monkeypatch, *responses):
+    queue, calls = list(responses), []
+
+    def create(module, **kw):
+        calls.append({"module": module, **kw, "messages": list(kw["messages"])})
+        return SimpleNamespace(stop_reason="tool_use", content=[queue.pop(0)])
+
+    monkeypatch.setattr(ag, "create", create)
+    return calls
+
+
+def test_plain_llm_gets_no_state_map_or_rules(monkeypatch):
+    # 퀴즈 → 설명 → 끝. 모델이 받는 글에 알 확률·선수 관계·must_ask 가 없고, 퀴즈 결과는 맞음/틀림만
+    calls = _plain_script(monkeypatch, _use("ask_quiz", "a", concept="다", kind="용어 뜻"),
+                          _use("explain", "b", concept="다", text="설명"), _use("go_main", "c"))
+    lr = learner(known={"가", "나"}, p_learn=1.0)
+    m = te.MemMastery(SCOPE)
+    ep, info = te.plain_llm(SCOPE, TARGETS, lr, bk.Draw(CARD_BANK, random.Random(0)), m, cap=6, title="카드")
+    assert ep.quizzes == 1 and ep.explains == 1 and ep.finished_by == "go_main" and info["calls"] == 3
+    assert [x["tool"] for x in info["log"]] == ["ask_quiz", "explain", "go_main"]
+    sent = json.dumps([[c["system"], c["messages"], c["tools"]] for c in calls], ensure_ascii=False)
+    for word in ("p_know", "must_ask", "state", "선수", "missing", "confusable", "know_threshold", "reason"):
+        assert word not in sent
+    quiz_result = json.loads(calls[1]["messages"][-1]["content"][0]["content"])
+    assert set(quiz_result) == {"concept", "correct"}
+    assert m.p["다"] != bkt.DEFAULT.p_init   # 기록용 BKT 는 갱신한다 (모델에게는 안 보여 줌)
+    assert {c["module"] for c in calls} == {"eval_plain"} and calls[0]["model"] == ag.MODEL
+
+
+def test_plain_llm_stops_at_quiz_cap_without_extra_call(monkeypatch):
+    calls = _plain_script(monkeypatch, _use("ask_quiz", "a", concept="다", kind="용어 뜻"),
+                          _use("ask_quiz", "b", concept="다", kind="사례 분류"))
+    ep, info = te.plain_llm(SCOPE, TARGETS, learner(), bk.Draw(CARD_BANK, random.Random(0)), te.MemMastery(SCOPE), cap=2)
+    assert ep.quizzes == 2 and ep.finished_by == "quiz_limit" and len(calls) == 2
+
+
+def test_plain_llm_missing_quiz_kind_is_error_not_quiz(monkeypatch):
+    calls = _plain_script(monkeypatch, _use("ask_quiz", "a", concept="다", kind="O/X"), _use("go_main", "b"))
+    ep, _ = te.plain_llm(SCOPE, TARGETS, learner(), bk.Draw(CARD_BANK, random.Random(0)), te.MemMastery(SCOPE), cap=6)
+    assert ep.quizzes == 0 and calls[1]["messages"][-1]["content"][0]["is_error"]
+
+
+def test_plain_llm_call_limit(monkeypatch):
+    monkeypatch.setattr(ag, "MAX_CALLS", 2)
+    _plain_script(monkeypatch, _use("explain", "a", concept="다", text="x"), _use("explain", "b", concept="다", text="y"))
+    ep, info = te.plain_llm(SCOPE, TARGETS, learner(), bk.Draw(CARD_BANK, random.Random(0)), te.MemMastery(SCOPE), cap=6)
+    assert ep.finished_by == "call_limit" and info["calls"] == 2
+
+
+def test_plain_llm_in_grid_and_run_one(monkeypatch):
+    g = rn.grid()
+    plain = [x for x in g if x["condition"] == rn.PLAIN and x["setting"] != "diag"]
+    assert {x["prereq_effect"] for x in plain} == {1.0, 0.5, 0.0} and all(x["setting"] == "main" and x["prior"] for x in plain)
+    assert rn.uses_llm(rn.PLAIN) and not rn.uses_llm("rules") and rn.cell_order(rn.PLAIN) == "-"
+    _plain_script(monkeypatch, _use("go_main", "a"))
+    row = rn.run_one(ag.ConceptMap(SCOPE, {}, EDGES), CARD_BANK, 1, "처음 배움", 0, rn.cell("main", rn.PLAIN, 0.5))
+    assert row["condition"] == rn.PLAIN and row["calls"] == 1 and row["quizzes"] == 0 and row["finished_by"] == "go_main"
+
+
+def test_plain_llm_explain_cap(monkeypatch):
+    # 상한 1: 두 번째 설명은 오류로 돌려주고 세지 않는다. lesson 에 상한을 알려 준다
+    calls = _plain_script(monkeypatch, _use("explain", "a", concept="다", text="x"), _use("explain", "b", concept="다", text="y"),
+                          _use("go_main", "c"))
+    ep, _ = te.plain_llm(SCOPE, TARGETS, learner(), bk.Draw(CARD_BANK, random.Random(0)), te.MemMastery(SCOPE), cap=6,
+                         max_explains=1)
+    assert ep.explains == 1 and calls[2]["messages"][-1]["content"][0]["is_error"]
+    assert '"max_explains": 1' in calls[0]["messages"][0]["content"]
+    assert {x["condition"] for x in rn.grid() if rn.uses_llm(x["condition"]) and x["condition"].startswith("plain")} == {rn.PLAIN, rn.PLAIN_EX4}

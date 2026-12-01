@@ -5,9 +5,11 @@
           (0.5 미만 용어 뜻 / 0.8 미만 사례 분류 / 그 이상 칩 빈칸). 목표 개념이 모두 0.95 를 넘으면 끝
 ③ agent  튜터 에이전트(tutor.agent, Opus). 제거 실험: no_bkt(알 확률을 늘 처음 값으로 보여 줌), no_prereq(선수 관계 없는 지도).
           확신은 본 비교에서 넘기지 않고(가정 없이 같은 정보로), 따로 잡음 0 / 0.4 로 넣어 효과를 본다 (eval.run 의 conf 설정)
+④ plain_llm  그냥 LLM (#319): 같은 모델에게 알 확률·개념 지도·규칙·코드 안전장치 없이 가르치게 한다 (아래 PLAIN_SYSTEM)
 공정하게: 세 조건 모두 퀴즈 상한이 같고, 답한 뒤 해설을 보여 준다(학습자가 배울 기회). 틀리면 고정·규칙도 설명을 한 번 보여 준다
 (에이전트는 설명을 스스로 고른다). 학습자가 퀴즈를 맞혔는지·알게 됐는지는 숨긴 상태로 기록한다.
 """
+import json
 import random
 from dataclasses import dataclass, field
 
@@ -154,6 +156,95 @@ def agent(cmap: ag.ConceptMap, targets, learner: Learner, draw, mastery, cap: in
                            "learned": learned})
         ep.check(learner)
         s = ag.answer(s, ans, conf)   # 확신은 학습자가 낸 그대로 (기본 None: 본 비교는 확신 없이)
+
+
+# --- ④ 그냥 LLM (#319) ---
+# 같은 모델(Opus, effort low)에게 우리가 만든 것을 빼고 가르치게 한다. "LLM 을 그냥 붙인 것과 뭐가 다르냐"에 답하는 비교 조건.
+# 빼는 것: 알 확률(BKT) 상태, 선수 관계·헷갈리는 짝, 목표 먼저·종류 고르는 규칙, 코드 안전장치(#254 끝내기 거절, #289 must_ask),
+#          도구 입력의 reason. 퀴즈 결과는 맞음/틀림만 돌려준다.
+# 같게 두는 것: 모델, 학습자, 퀴즈 은행, 마지막 시험, 퀴즈 상한, 모델 호출 상한(ag.MAX_CALLS), 할 수 있는 행동(퀴즈·설명·끝내기).
+# 개념 이름은 목표와 범위(선수 개념 포함) 모두 알려 준다. 무엇이 무엇의 기초인지는 알려 주지 않는다.
+PLAIN_SYSTEM = (
+    "너는 경제 초보자 학습 서비스의 튜터다. 학습자가 뉴스를 읽기 전에 <lesson> 의 목표 개념을 가르친다. "
+    "도구로 퀴즈를 내거나 개념을 설명할 수 있고, 다 가르쳤으면 go_main 으로 끝낸다. "
+    "퀴즈는 <lesson> 의 max_quizzes 개까지 낼 수 있다. <lesson> 에 max_explains 가 있으면 설명은 그 횟수까지다. "
+    "한 번에 도구 하나만 부른다. "
+    "매수·매도 권유나 주가 예측은 쓰지 않는다."
+)
+
+
+def plain_tools(concepts) -> list[dict]:
+    def tool(name, desc, props):
+        return {"name": name, "description": desc, "strict": True,
+                "input_schema": {"type": "object", "properties": props, "required": list(props),
+                                 "additionalProperties": False}}
+    concept = {"type": "string", "enum": list(concepts)}
+    return [
+        tool("ask_quiz", "개념 하나를 퀴즈로 낸다. 학습자가 답하면 맞았는지가 돌아온다.",
+             {"concept": concept, "kind": {"type": "string", "enum": list(qz.KINDS)}}),
+        tool("explain", "개념을 짧게 설명한다.", {"concept": concept, "text": {"type": "string"}}),
+        tool("go_main", "가르치기를 끝낸다.", {}),
+    ]
+
+
+def plain_llm(scope, targets, learner: Learner, draw, mastery, cap: int, title: str = "",
+              max_explains: int | None = None) -> tuple[Episode, dict]:
+    """그냥 LLM 으로 가르친다 (Opus 호출, 비용 발생). mastery 는 기록용으로 갱신만 하고 모델에게 보여 주지 않는다.
+    max_explains: 설명 상한 (None 이면 없음). 가상 학습자는 설명 한 번을 퀴즈 해설과 같은 배울 기회로 쳐서, 상한 없는
+    그냥 LLM 이 설명을 많이 할수록 유리했다 (#319 첫 결과: 세션 평균 4.5번, 에이전트 2.5번, 에이전트 최대 4번).
+    상한을 두면 lesson 에 알려 주고, 넘는 explain 은 오류로 돌려주고 세지 않는다.
+    돌려주는 dict: calls(모델 호출 수), log(도구·입력)."""
+    ep = Episode(targets)
+    ep.check(learner)
+    lesson = {"card": title, "targets": list(targets), "concepts": list(scope), "max_quizzes": cap}
+    if max_explains is not None:
+        lesson["max_explains"] = max_explains
+    messages = [{"role": "user", "content": f"<lesson>\n{json.dumps(lesson, ensure_ascii=False)}\n</lesson>\n가르치기를 시작해."}]
+    tools, calls, log, nudged = plain_tools(scope), 0, [], False
+    while True:
+        if calls >= ag.MAX_CALLS:
+            ep.finished_by = "call_limit"
+            break
+        calls += 1
+        resp = ag.create("eval_plain", note=f"plain call={calls}", model=ag.MODEL, max_tokens=4000, system=PLAIN_SYSTEM,
+                         tools=tools, tool_choice={"type": "auto", "disable_parallel_tool_use": True},
+                         output_config={"effort": ag.EFFORT}, messages=messages, cache_control={"type": "ephemeral"})
+        messages.append({"role": "assistant", "content": [b.to_dict() for b in resp.content]})
+        uses = [b for b in resp.content if b.type == "tool_use"]
+        if resp.stop_reason != "tool_use" or not uses:
+            if resp.stop_reason == "end_turn" and not nudged:   # 에이전트와 같게: 글만 쓰면 한 번만 다시 부탁
+                nudged = True
+                messages.append({"role": "user", "content": "도구 하나를 골라 주세요."})
+                continue
+            ep.finished_by = "no_tool" if resp.stop_reason == "end_turn" else f"stop:{resp.stop_reason}"
+            break
+        u = uses[0]
+        args = dict(u.input)
+        log.append({"tool": u.name, "input": {k: v for k, v in args.items() if k != "text"}})
+        if u.name == "go_main":
+            ep.finished_by = "go_main"
+            break
+        if u.name == "explain":
+            if max_explains is not None and ep.explains >= max_explains:
+                messages.append({"role": "user", "content": [ag._result(u.id, "설명 상한이에요. 퀴즈를 내거나 끝내 주세요.", True)]})
+                continue
+            _explain(args["concept"], learner, ep)
+            messages.append({"role": "user", "content": [ag._result(u.id, "설명을 보여 줬어요.")]})
+            continue
+        if u.name == "ask_quiz":
+            try:
+                q = draw(None, args["concept"], args["kind"])
+            except qz.QuizError as e:
+                messages.append({"role": "user", "content": [ag._result(u.id, str(e), True)]})
+                continue
+            correct, _ = _ask(q, learner, mastery, ep, conf_on=False)
+            if ep.quizzes >= cap:   # 에이전트와 같게: 마지막 퀴즈 뒤에는 모델을 부르지 않고 끝낸다
+                ep.finished_by = "quiz_limit"
+                break
+            messages.append({"role": "user", "content": [ag._result(u.id, {"concept": q.concept, "correct": correct})]})
+            continue
+        messages.append({"role": "user", "content": [ag._result(u.id, f"모르는 도구: {u.name}", True)]})
+    return ep, {"calls": calls, "log": log}
 
 
 PRIOR_KIND, PRIOR_PER = "용어 뜻", 2
