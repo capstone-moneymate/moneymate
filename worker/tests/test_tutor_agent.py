@@ -333,3 +333,16 @@ def test_cover_unasked_targets_when_quizzes_run_short():
     s.events.append({"type": "quiz", "concept": "자사주 소각"})
     s.quizzes = 5
     assert ag.must_ask(s) == "주당순이익"             # 하나 물은 뒤 남은 1 = 안 물은 1
+
+
+def test_tie_goes_to_target_that_other_targets_need():
+    # 카드 17 처럼 목표 하나가 다른 목표의 선수 개념이면, 알 확률이 같을 때 그 목표를 먼저 묻는다 (#289)
+    # 순이익 → 주당순이익, 유통 주식 수 → 주당순이익·자사주 소각. 목표 순서는 주당순이익, 자사주 소각, 유통 주식 수
+    s = ag.Session("u1", CMAP, ["주당순이익", "자사주 소각", "유통 주식 수"], FakeMastery({"u1": {}}))
+    assert ag.must_ask(s) == "유통 주식 수"                     # 다른 목표 2개의 선수 → 카드 순서가 마지막이어도 먼저
+    s.mastery = FakeMastery({"u1": {"유통 주식 수": 0.3}})
+    assert ag.must_ask(s) == "주당순이익"                       # 알 확률이 먼저다 (0.0 < 0.3), 그다음 카드 순서
+    # 간접 선수도 센다: 가 → 나 → 다 에서 가 는 다 의 선수
+    chain = ag.ConceptMap(["가", "나", "다"], {}, [("가", "나", 3), ("나", "다", 3)])
+    s = ag.Session("u1", chain, ["다", "나", "가"], FakeMastery({"u1": {}}))
+    assert ag.must_ask(s) == "가"

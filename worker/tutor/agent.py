@@ -148,7 +148,7 @@ ORDER_RULES = {
 }
 DEFAULT_ORDER = "target_first"
 # target_first 에 코드 규칙을 더했다는 표시 (#289). 1-5 결과 줄에 남겨 예전 목표 먼저 결과와 섞지 않는다
-ORDER_VERSION = {"target_first": "target_first+start+cover"}
+ORDER_VERSION = {"target_first": "target_first+start+cover+base"}
 
 
 def order_label(order: str) -> str:
@@ -160,7 +160,7 @@ SYSTEM_LINES = [
     "모든 도구의 reason 에 왜 그 행동을 골랐는지 한국어 한 문장으로 먼저 쓴다.",
     "ready_concepts 결과의 targets 는 목표 개념 전부의 상태이고, ready 는 지금 배울 준비가 된 개념이다. 처음 <state> 와 퀴즈 답 결과의 state 가 바로 그 결과(지금 상태)라 따로 부르지 않아도 된다. 그래도 상태가 필요하면 ready_concepts 를 부른다.",
     "{order}",
-    "state 의 must_ask 가 비어 있지 않으면 다음 퀴즈는 그 개념으로 낸다 (종류는 네가 고른다). 코드가 정한다: 첫 질문은 아직 모르는 목표 중 알 확률이 가장 낮은 것(같으면 카드 순서), "
+    "state 의 must_ask 가 비어 있지 않으면 다음 퀴즈는 그 개념으로 낸다 (종류는 네가 고른다). 코드가 정한다: 첫 질문은 아직 모르는 목표 중 알 확률이 가장 낮은 것(같으면 다른 목표의 선수 개념인 목표, 그다음 카드 순서), "
     "그리고 남은 퀴즈가 아직 한 번도 안 물은 목표 수만큼만 남으면 그 목표들을 하나씩 묻는다.",
     "퀴즈 종류 고르는 근거:",
     "- 처음 보는 개념(알 확률 낮고 기록 없음) → 용어 뜻",
@@ -233,7 +233,10 @@ def tool_ready(s: Session) -> dict:
 
 def must_ask(s: Session) -> str | None:
     """코드가 정한 다음 퀴즈 개념 (#289, target_first 만). 첫 질문 = 아직 모르는(0.95 미만) 목표 중 알 확률이 가장 낮은 것.
-    알 확률은 화면·모델에 보이는 값(소수 둘째 자리)으로 비교하고, 같으면 카드에 나온 순서 (s.targets 순서).
+    알 확률은 화면·모델에 보이는 값(소수 둘째 자리)으로 비교한다. 같으면 다른 목표의 선수 개념인 목표 먼저
+    (그 목표를 선수로 두는 다른 목표가 많은 순, 선수 관계를 따라 간접으로 닿아도 센다), 그래도 같으면 카드에 나온 순서.
+    카드 순서만 쓰면 카드 17(목표: 자사주 소각, 발행주식 총수, 자사주 취득)에서 발행주식 총수의 뒤 개념인 자사주 소각을
+    먼저 물어, 선수 효과 0.0(선수 개념을 모르면 못 배움)에서 목표 앎 비율이 40% → 31% 로 떨어졌다 (2026-11-28 1-5).
     알 확률이 같은 목표 셋 중 무엇을 먼저 물을지 모델이 고르면 같은 상태에서도 가끔 달라서 (1-5 카드 17: 6번 중 5번 같음)
     근거 없는 선택은 코드가 정하고, 그다음(종류, 선수 개념, 설명, 끝내기)은 모델이 정한다.
     목표마다 최소 한 번: 남은 퀴즈 수가 아직 한 번도 안 물은 모르는 목표 수 이하가 되면 그 목표 중 같은 기준으로 하나.
@@ -251,7 +254,8 @@ def must_ask(s: Session) -> str | None:
         cand = unasked if unasked and s.max_quizzes - s.quizzes <= len(unasked) else []
     if not cand:
         return None
-    return min(cand, key=lambda t: (round(m.get(t, 0.0), 2), s.targets.index(t)))
+    base = {t: sum(t in s.cmap.ancestors([o]) for o in s.targets if o != t) for t in cand}
+    return min(cand, key=lambda t: (round(m.get(t, 0.0), 2), -base[t], s.targets.index(t)))
 
 
 def make_quiz(s: Session, concept: str, kind: str) -> qz.Quiz:
