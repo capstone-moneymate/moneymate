@@ -20,6 +20,12 @@ def settle(sid):
     e.lock.release()
 
 
+@pytest.fixture(autouse=True)
+def no_must_ask(monkeypatch):
+    """물어야 할 목표 검사(#289)를 끈다. 가짜 모델 대본이 선수 개념부터 묻는다 (검사는 test_tutor_agent 에서 본다)"""
+    monkeypatch.setattr(ag, "MUST_ASK_REFUSALS", 0)
+
+
 @pytest.fixture
 def no_guard(monkeypatch):
     """끝내기 검사(#254)를 끈다 (목표를 남긴 채 go_main 한 번으로 끝나는 흐름을 보는 테스트)"""
