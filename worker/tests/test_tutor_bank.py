@@ -103,11 +103,12 @@ class FakeGenerate:
     """qz.generate 대신: 부른 횟수를 세고 번호가 붙은 3지선다를 돌려준다."""
 
     def __init__(self, monkeypatch, error=None):
-        self.calls, self.error = [], error
+        self.calls, self.avoids, self.error = [], [], error
         monkeypatch.setattr(qz, "generate", self)
 
-    def __call__(self, kind, concept, desc, pair=None, terms=None, card_id=None, **_):
+    def __call__(self, kind, concept, desc, pair=None, terms=None, card_id=None, avoid=None, **_):
         self.calls.append((kind, concept, pair, terms))
+        self.avoids.append(list(avoid or []))
         if self.error:
             raise self.error
         text = f"새 문제 {len(self.calls)}"
@@ -279,6 +280,70 @@ def test_key_includes_pair_and_terms(conn, monkeypatch):
     assert pair.pair == (w.n("가"), w.n("다")) and pair.variant != bank.key_for(s1, w.n("가"), "용어 뜻").variant
     with pytest.raises(qz.QuizError):                         # 이웃이 없는 개념은 헷갈리는 쌍을 낼 수 없다 (make_quiz 와 같다)
         bank.key_for(s1, w.n("나"), "헷갈리는 쌍")
+
+
+# --- 같은 문제 (#316) ---
+
+def copy_of(w, key, bank_id):
+    """bank_id 와 문제 글이 같은 줄을 하나 더 (배포 은행에 쌓여 있던 중복처럼). insert 는 이제 중복을 넣지 않아서 SQL 로."""
+    return w.conn.execute(
+        """INSERT INTO quiz_bank (node_id, quiz_kind, pair, terms, variant, content, answer_key, explanation, guess_p, desc_hash)
+           SELECT node_id, quiz_kind, pair, terms, variant, content, answer_key, explanation, guess_p, desc_hash
+           FROM quiz_bank WHERE id = %s RETURNING id""", (bank_id,)).fetchone()[0]
+
+
+def answer_raw(w, quiz_content, bank_id=None, node="나"):
+    w.conn.execute("""INSERT INTO concept_answers (user_id, node_id, source, quiz_kind, quiz, is_correct, bank_quiz_id)
+                      VALUES (%s::uuid, %s, 'tutor', '용어 뜻', %s::jsonb, true, %s)""",
+                   (w.user, w.ids[node], json.dumps(quiz_content, ensure_ascii=False), bank_id))
+
+
+def test_same_text_with_other_id_counts_as_seen(conn, monkeypatch):
+    w, gen = World(conn), FakeGenerate(monkeypatch)
+    s = w.session(w.card1, maker=maker_of(w))
+    key = bank.key_for(s, w.n("나"), "용어 뜻")
+    a, b = w.put(key, "문제a"), w.put(key, "문제b")
+    a2 = copy_of(w, key, a)
+    assert bank.usable(conn, key) == 2                        # 같은 글은 하나로 센다
+    # a 를 풀었다 (보기 순서는 섞여 기록된다): 번호가 다른 a2 도 푼 것으로 본다
+    answer_raw(w, {"question": "문제a", "options": ["오답1", "정답 문제a", "오답2"]}, a)
+    assert [r[0] for r in bank.unseen(conn, w.user, key)] == [b]
+    # 은행 문제가 아니어도(그 자리에서 만든 문제, bank_quiz_id 없음) 글이 같으면 푼 것으로 본다. 띄어쓰기·문장부호는 무시
+    answer_raw(w, {"question": " 문제 b? ", "options": ["x", "y", "z"]})
+    assert bank.unseen(conn, w.user, key) == []
+    assert a2 != a and gen.calls == []
+
+
+def test_insert_skips_same_text(conn, monkeypatch):
+    w, gen = World(conn), FakeGenerate(monkeypatch)
+    s = w.session(w.card1, maker=maker_of(w))
+    key = bank.key_for(s, w.n("나"), "용어 뜻")
+    a = w.put(key, "문제a")
+    assert w.put(key, "문제 a.") == a and bank.usable(conn, key) == 1   # 같은 글이면 새로 넣지 않고 그 id
+    assert w.put(key, "문제b") != a and bank.usable(conn, key) == 2
+
+
+def test_new_quiz_avoids_seen_and_bank_texts(conn, monkeypatch):
+    w, gen = World(conn), FakeGenerate(monkeypatch)
+    s = w.session(w.card1, maker=maker_of(w))
+    key = bank.key_for(s, w.n("나"), "용어 뜻")
+    a = w.put(key, "문제a")
+    answer_raw(w, {"question": "문제a", "options": ["정답 문제a", "오답1", "오답2"]}, a)
+    answer_raw(w, {"question": "예전에 만든 문제", "options": ["x", "y", "z"]})
+    q = s.quiz_maker(s, w.n("나"), "용어 뜻")                # 안 푼 문제가 없다: 새로 만든다
+    assert q.content["question"] == "새 문제 1"
+    assert set(gen.avoids[0]) == {"문제a", "예전에 만든 문제"}  # 푼 문제 + 은행 문제를 피하라고 넘긴다
+    assert "새 문제 1" in gen.avoids[1]                        # 뒤에서 채울 때는 방금 넣은 문제도 피한다
+
+
+def test_last_distinct_text_triggers_refill(conn, monkeypatch):
+    """안 푼 줄이 2개여도 글이 같으면 마지막 하나로 본다: 뒤에서 채운다."""
+    w, gen = World(conn), FakeGenerate(monkeypatch)
+    s = w.session(w.card1, maker=maker_of(w))
+    key = bank.key_for(s, w.n("나"), "용어 뜻")
+    copy_of(w, key, w.put(key, "문제a"))
+    draw_and_answer(w, s, w.n("나"))
+    assert len(gen.calls) == 1
 
 
 def test_inactive_and_stale_are_skipped_unreviewed_is_served(conn, monkeypatch):

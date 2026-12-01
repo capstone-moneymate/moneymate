@@ -8,6 +8,9 @@
   짝 맞추기는 카드의 목표 개념에 따라 용어가 달라져서 개념·종류만으로는 찾지 않는다 (agent.quiz_spec).
 - active 이고, 만들 때의 개념 설명 해시가 지금 설명과 같고, 그 사용자가 아직 안 푼 문제 중에서 무작위로 하나.
   안 풀었는지는 concept_answers.bank_quiz_id 로 본다 (source 가 tutor 든 review 든).
+  번호가 달라도 그 사용자가 이미 푼 문제와 문제 글이 같으면 푼 것으로 본다 (#316: 은행에 문장이 같은 문제가 여러 개 쌓여
+  같은 사람에게 같은 문제가 다시 나갔고, BKT 가 외운 답을 새 증거로 셌다. 문제 글 비교는 quiz.problem_text·stem_key).
+- 같은 문제를 쌓지 않는다: 새로 만들 때 이미 있는 문제 글을 avoid 로 알려 주고, 넣을 때 같은 글이 있으면 그 문제를 쓴다.
 - reviewed = false 인 문제도 낸다. 문제를 막는 것은 active = false 뿐이다.
 - 꺼낼 때마다 보기·칩·사례 순서를 다시 섞는다 (quiz.shuffle).
 - 안 푼 문제가 없으면 지금처럼 새로 만들고(generate) 은행에 넣는다.
@@ -94,8 +97,40 @@ def _node_id(conn, concept: str) -> int:
     return row[0]
 
 
+def _stem(kind: str, content: dict) -> str:
+    return qz.stem_key(qz.problem_text(kind, content))
+
+
+def _usable_rows(conn, key: Key) -> list[tuple]:
+    """이 열쇠로 지금 낼 수 있는 문제 (active, 설명 해시가 같은 것): (id, content) 목록, id 순."""
+    return conn.execute(
+        """SELECT b.id, b.content FROM quiz_bank b JOIN concept_nodes n ON n.id = b.node_id
+           WHERE n.label = %s AND b.quiz_kind = %s AND b.variant = %s AND b.desc_hash = %s AND b.active
+           ORDER BY b.id""",
+        (key.concept, key.kind, key.variant, desc_hash(key.desc))).fetchall()
+
+
+def bank_texts(conn, key: Key) -> list[str]:
+    """이 열쇠의 은행 문제 글 (새로 만들 때 avoid 로 넘긴다)."""
+    return [qz.problem_text(key.kind, c) for _, c in _usable_rows(conn, key)]
+
+
+def answered_texts(conn, user_id: str, key: Key) -> list[str]:
+    """그 사용자가 이 개념·종류에서 이미 푼 문제 글 (은행 문제든 그 자리에서 만든 문제든, 튜터든 복습이든)."""
+    rows = conn.execute(
+        """SELECT a.quiz FROM concept_answers a JOIN concept_nodes n ON n.id = a.node_id
+           WHERE a.user_id = %s::uuid AND n.label = %s AND a.quiz_kind = %s AND a.quiz IS NOT NULL ORDER BY a.id""",
+        (user_id, key.concept, key.kind)).fetchall()
+    return [qz.problem_text(key.kind, r[0]) for r in rows if isinstance(r[0], dict)]
+
+
 def insert(conn, q: qz.Quiz, key: Key) -> int:
-    """문제 하나를 은행에 넣고 id 를 돌려준다 (reviewed = false). 커밋은 부르는 쪽이 한다."""
+    """문제 하나를 은행에 넣고 id 를 돌려준다 (reviewed = false). 커밋은 부르는 쪽이 한다.
+    같은 열쇠에 문제 글이 같은 문제가 이미 있으면 넣지 않고 그 id 를 돌려준다 (#316)."""
+    stem = _stem(key.kind, q.content)
+    for bank_id, content in _usable_rows(conn, key):
+        if _stem(key.kind, content) == stem:
+            return bank_id
     (bank_id,) = conn.execute(
         """INSERT INTO quiz_bank (node_id, quiz_kind, pair, terms, variant, content, answer_key, explanation, guess_p, desc_hash)
            VALUES (%s, %s, %s::jsonb, %s::jsonb, %s, %s::jsonb, %s::jsonb, %s, %s, %s) RETURNING id""",
@@ -108,16 +143,15 @@ def insert(conn, q: qz.Quiz, key: Key) -> int:
 
 
 def usable(conn, key: Key) -> int:
-    """이 열쇠로 지금 낼 수 있는 문제 수 (active, 설명 해시가 같은 것)."""
-    return conn.execute(
-        """SELECT count(*) FROM quiz_bank b JOIN concept_nodes n ON n.id = b.node_id
-           WHERE n.label = %s AND b.quiz_kind = %s AND b.variant = %s AND b.desc_hash = %s AND b.active""",
-        (key.concept, key.kind, key.variant, desc_hash(key.desc))).fetchone()[0]
+    """이 열쇠로 지금 낼 수 있는 서로 다른 문제 수 (active, 설명 해시가 같은 것. 문제 글이 같은 것은 하나로 센다, #316)."""
+    return len({_stem(key.kind, c) for _, c in _usable_rows(conn, key)})
 
 
 def unseen(conn, user_id: str, key: Key) -> list[tuple]:
-    """그 사용자가 아직 안 푼 문제: (id, content, answer_key, explanation, guess_p) 목록, id 순."""
-    return conn.execute(
+    """그 사용자가 아직 안 푼 문제: (id, content, answer_key, explanation, guess_p) 목록, id 순.
+    번호가 달라도 이미 푼 문제와 문제 글이 같으면 뺀다 (#316)."""
+    done = {qz.stem_key(t) for t in answered_texts(conn, user_id, key)}
+    rows = conn.execute(
         """SELECT b.id, b.content, b.answer_key, b.explanation, b.guess_p
            FROM quiz_bank b JOIN concept_nodes n ON n.id = b.node_id
            WHERE n.label = %s AND b.quiz_kind = %s AND b.variant = %s AND b.desc_hash = %s AND b.active
@@ -125,6 +159,7 @@ def unseen(conn, user_id: str, key: Key) -> list[tuple]:
                              WHERE a.user_id = %s::uuid AND a.bank_quiz_id = b.id)
            ORDER BY b.id""",
         (key.concept, key.kind, key.variant, desc_hash(key.desc), user_id)).fetchall()
+    return [r for r in rows if _stem(key.kind, r[1]) not in done]
 
 
 # --- 미리 채우기의 비용 여유 ---
@@ -162,12 +197,15 @@ class BankQuizMaker:
             bank_id, content, answer_key, explanation, guess_p = self.rng.choice(rows)
             q = qz.shuffle(qz.Quiz(kind, concept, content, answer_key, explanation, guess_p), self.rng)
             q.extra["bank_id"] = bank_id
-            if len(rows) == 1:           # 마지막 안 푼 문제를 꺼냈다: 다음 것을 뒤에서 만들어 둔다
+            # 마지막 안 푼 문제를 꺼냈다 (문제 글이 같은 것은 하나로 센다): 다음 것을 뒤에서 만들어 둔다
+            if len({_stem(kind, r[1]) for r in rows}) == 1:
                 self.refill(key, s.card_id)
             return q
-        # 안 푼 문제가 없다: 지금처럼 새로 만든다 (사용자가 기다린다). 만든 문제는 은행에 넣어 다른 사용자가 쓰게 한다
+        # 안 푼 문제가 없다: 지금처럼 새로 만든다 (사용자가 기다린다). 만든 문제는 은행에 넣어 다른 사용자가 쓰게 한다.
+        # 그 사용자가 푼 문제와 은행 문제를 avoid 로 알려 같은 문제를 다시 만들지 않게 한다 (#316)
+        avoid = self._avoid(key, s.user)
         q = qz.generate(kind, concept, key.desc, list(key.pair) if key.pair else None,
-                        list(key.terms) if key.terms else None, card_id=s.card_id)
+                        list(key.terms) if key.terms else None, card_id=s.card_id, avoid=avoid)
         try:
             with self.connect() as conn:
                 q.extra["bank_id"] = insert(conn, q, key)
@@ -175,6 +213,15 @@ class BankQuizMaker:
             log.warning("만든 퀴즈를 은행에 넣지 못했어요 (%s / %s): %s", concept, kind, e)
         self.refill(key, s.card_id)
         return q
+
+    def _avoid(self, key: Key, user: str | None = None) -> list[str]:
+        """새로 만들 때 피할 문제 글: 그 사용자가 푼 문제 + 은행 문제. 읽기에 실패하면 빈 목록 (출제는 그대로 한다)."""
+        try:
+            with self.connect() as conn:
+                return (answered_texts(conn, user, key) if user else []) + bank_texts(conn, key)
+        except Exception as e:
+            log.warning("피할 문제 글을 읽지 못했어요 (%s / %s): %s", key.concept, key.kind, e)
+            return []
 
     def refill(self, key: Key, card_id: int | None = None) -> bool:
         """뒤에서 문제 하나를 만들어 채운다. 같은 열쇠를 이미 채우고 있으면 하지 않는다. 시작했으면 True."""
@@ -187,8 +234,9 @@ class BankQuizMaker:
             try:
                 if not self.allowed():
                     return
+                avoid = self._avoid(key)
                 q = qz.generate(key.kind, key.concept, key.desc, list(key.pair) if key.pair else None,
-                                list(key.terms) if key.terms else None, card_id=card_id)
+                                list(key.terms) if key.terms else None, card_id=card_id, avoid=avoid)
                 with self.connect() as conn:
                     insert(conn, q, key)
             except Exception as e:   # 한도, 모델 오류, DB 오류: 세션과 상관없이 조용히 끝낸다
@@ -277,6 +325,8 @@ def fill(connect, todo: list[tuple[Key, int]], limit: int = DEFAULT_MAX, allowed
     made = failed = 0
     stopped = ""
     for key, need in todo:
+        with connect() as conn:
+            avoid = bank_texts(conn, key)   # 같은 문제를 다시 만들지 않게 (#316)
         for _ in range(need):
             if made >= limit:
                 stopped = "상한"
@@ -286,7 +336,7 @@ def fill(connect, todo: list[tuple[Key, int]], limit: int = DEFAULT_MAX, allowed
                 break
             try:
                 q = qz.generate(key.kind, key.concept, key.desc, list(key.pair) if key.pair else None,
-                                list(key.terms) if key.terms else None)
+                                list(key.terms) if key.terms else None, avoid=avoid)
             except BudgetExceeded:
                 stopped = "월 한도"
                 break
@@ -296,6 +346,7 @@ def fill(connect, todo: list[tuple[Key, int]], limit: int = DEFAULT_MAX, allowed
                 continue
             with connect() as conn:
                 insert(conn, q, key)
+            avoid.append(qz.problem_text(key.kind, q.content))
             made += 1
         if stopped:
             break

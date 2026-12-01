@@ -229,10 +229,62 @@ def test_generate_retries_when_check_fails(monkeypatch):
         qz.generate("용어 뜻", "주당순이익", "")
 
 
-def test_ox_and_pairs_are_not_checked(monkeypatch):
-    _fake(monkeypatch, {"statement": "s", "answer": True, "explanation": "e"})
-    monkeypatch.setattr(qz, "check", lambda *a, **k: pytest.fail("O/X 는 검사하지 않는다"))
-    assert qz.generate("O/X", "자사주 소각", "").kind == "O/X"
+def test_pairs_are_not_checked_ox_is(monkeypatch):
+    """O/X 는 틀린 문장도 쓰게 되면서 내용 검사를 거친다 (#316). 헷갈리는 쌍은 그대로 검사하지 않는다."""
+    _fake(monkeypatch, PAIR)
+    monkeypatch.setattr(qz, "check", lambda *a, **k: pytest.fail("헷갈리는 쌍은 검사하지 않는다"))
+    assert qz.generate("헷갈리는 쌍", "주당순이익", "", pair=["주당순이익", "주당순자산"]).kind == "헷갈리는 쌍"
+    assert "O/X" in qz.CHECK_KINDS
+    ox = qz.to_quiz("O/X", "자사주 소각", {"statement": "소각하면 주식 수가 는다", "answer": False, "explanation": ""})
+    assert qz.claims(ox) == [("소각하면 주식 수가 는다", False)]
+
+
+# --- O/X 맞는 문장·틀린 문장, 같은 문제 피하기 (#316) ---
+
+OX_TRUE = {"statement": "자사주를 소각하면 발행주식 수가 줄어든다", "answer": True, "explanation": "e"}
+OX_FALSE = {"statement": "자사주를 소각하면 발행주식 수가 늘어난다", "answer": False, "explanation": "e"}
+
+
+def test_ox_truth_is_chosen_by_code(monkeypatch):
+    calls = _fake(monkeypatch, OX_TRUE, OX_FALSE)
+    q = qz.generate("O/X", "자사주 소각", "", truth=False)         # O 를 낸 첫 응답은 정한 것과 달라 다시 낸다
+    assert q.key == 1 and len(calls) == 2
+    assert '"truth": false' in calls[0]["messages"][0]["content"]
+    with pytest.raises(qz.QuizError, match="정한 것과 달라요"):
+        qz.to_quiz("O/X", "자사주 소각", OX_TRUE, truth=False)
+
+
+def test_ox_truth_is_about_half(monkeypatch):
+    import random
+    calls = _fake(monkeypatch, *[OX_TRUE] * 40)
+    truths = []
+    for i in range(40):
+        try:
+            qz.generate("O/X", "자사주 소각", "", rng=random.Random(i), tries=1)
+            truths.append(True)
+        except qz.QuizError:
+            truths.append(False)
+    assert 10 <= sum(truths) <= 30                                 # 정답 O 만 내지 않는다
+    assert all('"truth": ' in c["messages"][0]["content"] for c in calls)
+
+
+def test_generate_avoids_same_problem(monkeypatch):
+    other = CHOICE | {"question": "주당순이익(EPS)이 뜻하는 것은?"}
+    calls = _fake(monkeypatch, CHOICE, other)
+    q = qz.generate("용어 뜻", "주당순이익", "", avoid=["EPS의 뜻은 ?"])   # 띄어쓰기·문장부호만 다른 같은 문제
+    assert q.content["question"] == other["question"] and len(calls) == 2
+    assert '"avoid": ["EPS의 뜻은 ?"]' in calls[0]["messages"][0]["content"]
+    _fake(monkeypatch, *[CHOICE] * 3)
+    with pytest.raises(qz.QuizError, match="문제 글이 같아요"):
+        qz.generate("용어 뜻", "주당순이익", "", avoid=["EPS 의 뜻은?"])
+
+
+def test_problem_text_ignores_shuffled_order():
+    a = {"baskets": ["해당", "해당 안 함"], "cases": ["가", "나", "다", "라"]}
+    b = {"baskets": ["해당", "해당 안 함"], "cases": ["라", "다", "나", "가"]}
+    assert qz.problem_text("사례 분류", a) == qz.problem_text("사례 분류", b)
+    assert qz.stem_key("'매출액'의 뜻으로, 가장 알맞은 것은?") == qz.stem_key("\"매출액\" 의 뜻으로 가장 알맞은 것은")
+    assert qz.problem_text("O/X", {"statement": "s", "options": ["O", "X"]}) == "s"
 
 
 def test_chip_blank_uses_sonnet_others_haiku(monkeypatch):
