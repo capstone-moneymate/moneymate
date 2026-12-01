@@ -309,7 +309,7 @@ def test_same_text_with_other_id_counts_as_seen(conn, monkeypatch):
     answer_raw(w, {"question": "문제a", "options": ["오답1", "정답 문제a", "오답2"]}, a)
     assert [r[0] for r in bank.unseen(conn, w.user, key)] == [b]
     # 은행 문제가 아니어도(그 자리에서 만든 문제, bank_quiz_id 없음) 글이 같으면 푼 것으로 본다. 띄어쓰기·문장부호는 무시
-    answer_raw(w, {"question": " 문제 b? ", "options": ["x", "y", "z"]})
+    answer_raw(w, {"question": " 문제 b? ", "options": ["오답2", "정답 문제b", "오답1"]})
     assert bank.unseen(conn, w.user, key) == []
     assert a2 != a and gen.calls == []
 
@@ -332,8 +332,9 @@ def test_new_quiz_avoids_seen_and_bank_texts(conn, monkeypatch):
     answer_raw(w, {"question": "예전에 만든 문제", "options": ["x", "y", "z"]})
     q = s.quiz_maker(s, w.n("나"), "용어 뜻")                # 안 푼 문제가 없다: 새로 만든다
     assert q.content["question"] == "새 문제 1"
-    assert set(gen.avoids[0]) == {"문제a", "예전에 만든 문제"}  # 푼 문제 + 은행 문제를 피하라고 넘긴다
-    assert "새 문제 1" in gen.avoids[1]                        # 뒤에서 채울 때는 방금 넣은 문제도 피한다
+    heads = [[t.split(" / ")[0] for t in a] for a in gen.avoids]
+    assert set(heads[0]) == {"문제a", "예전에 만든 문제"}       # 푼 문제 + 은행 문제를 피하라고 넘긴다 (보기까지 붙은 글)
+    assert "새 문제 1" in heads[1]                             # 뒤에서 채울 때는 방금 넣은 문제도 피한다
 
 
 def test_last_distinct_text_triggers_refill(conn, monkeypatch):

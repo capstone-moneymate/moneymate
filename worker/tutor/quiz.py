@@ -25,7 +25,7 @@ O/X 맞는 문장·틀린 문장 (#316): 2026-12-01 배포 문제 은행의 O/X 
 맞힌다. 그래서 맞는 문장을 쓸지 틀린 문장을 쓸지 코드가 무작위로 정해 truth 로 알려 주고, 답이 truth 와 다르면 다시 낸다.
 틀린 문장이 정말 틀렸는지 확인하려고 O/X 도 내용 검사를 거친다.
 
-같은 문제 피하기 (#316): 은행에 문장이 같은 문제가 여러 개 쌓였다 (21묶음 56문제). avoid 로 이미 있는 문제 글을 주면
+같은 문제 피하기 (#316): 은행에 보기까지 똑같은 문제가 여러 개 쌓였다 (10묶음 24문제, 대부분 O/X). avoid 로 이미 있는 문제 글을 주면
 출제에 "다르게 써라"고 알리고, 문제 글(problem_text 를 stem_key 로 정리한 것)이 같으면 다시 낸다.
 """
 import json
@@ -151,13 +151,19 @@ SYSTEM = "\n".join([
 
 
 def problem_text(kind: str, content: dict) -> str:
-    """사용자가 읽는 문제 글. 같은 문제인지 볼 때 쓴다. 사례 순서는 꺼낼 때마다 섞이므로 정렬한다."""
+    """사용자가 읽는 문제 글. 같은 문제인지 볼 때 쓴다. 보기·칩·사례 순서는 꺼낼 때마다 섞이므로 정렬한다.
+    보기 고르기는 질문에 보기까지 붙인다: 틀린 설명·용어 뜻은 질문이 거의 늘 같고("…에 대한 설명으로 틀린 것은?") 내용은 보기에 있다."""
     c = content or {}
     if kind == "짝 맞추기":
         return " / ".join(c.get("meanings") or [])
     if kind == "사례 분류":
         return " / ".join(sorted(c.get("cases") or []))
-    return str(c.get("question") or c.get("statement") or c.get("sentence") or "")
+    head = str(c.get("question") or c.get("statement") or c.get("sentence") or "")
+    if kind in ("용어 뜻", "헷갈리는 쌍", "틀린 설명"):
+        return " / ".join([head, *sorted(c.get("options") or [])])
+    if kind == "칩 빈칸":
+        return " / ".join([head, *sorted(c.get("chips") or [])])
+    return head
 
 
 def stem_key(text: str) -> str:

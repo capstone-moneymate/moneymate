@@ -271,12 +271,16 @@ def test_ox_truth_is_about_half(monkeypatch):
 def test_generate_avoids_same_problem(monkeypatch):
     other = CHOICE | {"question": "주당순이익(EPS)이 뜻하는 것은?"}
     calls = _fake(monkeypatch, CHOICE, other)
-    q = qz.generate("용어 뜻", "주당순이익", "", avoid=["EPS의 뜻은 ?"])   # 띄어쓰기·문장부호만 다른 같은 문제
+    same = "EPS의 뜻은 ? / 자기자본 / 주가수익비율 / 주당순이익"    # 띄어쓰기·문장부호·보기 순서만 다른 같은 문제
+    q = qz.generate("용어 뜻", "주당순이익", "", avoid=[same])
     assert q.content["question"] == other["question"] and len(calls) == 2
-    assert '"avoid": ["EPS의 뜻은 ?"]' in calls[0]["messages"][0]["content"]
+    assert '"avoid": ["EPS의 뜻은 ? / 자기자본' in calls[0]["messages"][0]["content"]
     _fake(monkeypatch, *[CHOICE] * 3)
     with pytest.raises(qz.QuizError, match="문제 글이 같아요"):
-        qz.generate("용어 뜻", "주당순이익", "", avoid=["EPS 의 뜻은?"])
+        qz.generate("용어 뜻", "주당순이익", "", avoid=[same])
+    # 질문이 같아도 보기가 다르면 다른 문제다 (틀린 설명·용어 뜻은 질문이 거의 늘 같다)
+    _fake(monkeypatch, CHOICE)
+    assert qz.generate("용어 뜻", "주당순이익", "", avoid=["EPS 의 뜻은? / 가 / 나 / 다"]).kind == "용어 뜻"
 
 
 def test_problem_text_ignores_shuffled_order():
@@ -285,6 +289,9 @@ def test_problem_text_ignores_shuffled_order():
     assert qz.problem_text("사례 분류", a) == qz.problem_text("사례 분류", b)
     assert qz.stem_key("'매출액'의 뜻으로, 가장 알맞은 것은?") == qz.stem_key("\"매출액\" 의 뜻으로 가장 알맞은 것은")
     assert qz.problem_text("O/X", {"statement": "s", "options": ["O", "X"]}) == "s"
+    x = {"question": "틀린 것은?", "options": ["가", "나", "다"]}
+    assert qz.problem_text("틀린 설명", x) == qz.problem_text("틀린 설명", x | {"options": ["다", "가", "나"]})
+    assert qz.problem_text("틀린 설명", x) != qz.problem_text("틀린 설명", x | {"options": ["가", "나", "라"]})
 
 
 def test_chip_blank_uses_sonnet_others_haiku(monkeypatch):
