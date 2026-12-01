@@ -239,6 +239,18 @@ def test_pairs_are_not_checked_ox_is(monkeypatch):
     assert qz.claims(ox) == [("소각하면 주식 수가 는다", False)]
 
 
+def test_ox_false_statement_must_be_judged_false(monkeypatch):
+    """X 문장은 거짓으로 확인돼야 한다. 애매(상황에 따라 다름)면 탈락 (#317 리뷰). 다른 종류의 오답은 그대로 애매도 받는다."""
+    ox = qz.to_quiz("O/X", "자사주 소각", {"statement": "소각하면 주식 수가 는다", "answer": False, "explanation": ""})
+    _judge(monkeypatch, ["거짓"])
+    assert qz.check(ox, "") == []
+    _judge(monkeypatch, ["애매"])
+    assert "거짓이어야" in qz.check(ox, "")[0]
+    q = qz.to_quiz("용어 뜻", "주당순이익", CHOICE | {"explanation": ""})
+    _judge(monkeypatch, ["참", "애매", "거짓"])
+    assert qz.check(q, "") == []
+
+
 # --- O/X 맞는 문장·틀린 문장, 같은 문제 피하기 (#316) ---
 
 OX_TRUE = {"statement": "자사주를 소각하면 발행주식 수가 줄어든다", "answer": True, "explanation": "e"}
@@ -289,6 +301,10 @@ def test_problem_text_ignores_shuffled_order():
     assert qz.problem_text("사례 분류", a) == qz.problem_text("사례 분류", b)
     assert qz.stem_key("'매출액'의 뜻으로, 가장 알맞은 것은?") == qz.stem_key("\"매출액\" 의 뜻으로 가장 알맞은 것은")
     assert qz.problem_text("O/X", {"statement": "s", "options": ["O", "X"]}) == "s"
+    # 따옴표 하나로 정렬 순서가 바뀌어도 같은 문제 (#317 리뷰)
+    cases = ["매출 증가", "비용 증가", "이익 증가", "주식 발행"]
+    quoted = ["매출 증가", "\"비용 증가\"", "이익 증가", "주식 발행"]
+    assert qz.stem_key(qz.problem_text("사례 분류", {"cases": cases})) == qz.stem_key(qz.problem_text("사례 분류", {"cases": quoted}))
     x = {"question": "틀린 것은?", "options": ["가", "나", "다"]}
     assert qz.problem_text("틀린 설명", x) == qz.problem_text("틀린 설명", x | {"options": ["다", "가", "나"]})
     assert qz.problem_text("틀린 설명", x) != qz.problem_text("틀린 설명", x | {"options": ["가", "나", "라"]})

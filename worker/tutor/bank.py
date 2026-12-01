@@ -126,7 +126,11 @@ def answered_texts(conn, user_id: str, key: Key) -> list[str]:
 
 def insert(conn, q: qz.Quiz, key: Key) -> int:
     """문제 하나를 은행에 넣고 id 를 돌려준다 (reviewed = false). 커밋은 부르는 쪽이 한다.
-    같은 열쇠에 문제 글이 같은 문제가 이미 있으면 넣지 않고 그 id 를 돌려준다 (#316)."""
+    같은 열쇠에 문제 글이 같은 문제가 이미 있으면 넣지 않고 그 id 를 돌려준다 (#316).
+    확인과 넣기 사이에 다른 연결(그 자리 출제와 뒤에서 채우기)이 같은 문제를 넣지 않게, 열쇠마다 트랜잭션 잠금을 먼저 잡는다
+    (pg_advisory_xact_lock, 커밋·롤백 때 풀린다. #317 리뷰)."""
+    conn.execute("SELECT pg_advisory_xact_lock(hashtext(%s))",
+                 (f"quiz_bank|{key.concept}|{key.kind}|{key.variant}|{desc_hash(key.desc)}",))
     stem = _stem(key.kind, q.content)
     for bank_id, content in _usable_rows(conn, key):
         if _stem(key.kind, content) == stem:

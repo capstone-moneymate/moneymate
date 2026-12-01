@@ -157,12 +157,12 @@ def problem_text(kind: str, content: dict) -> str:
     if kind == "짝 맞추기":
         return " / ".join(c.get("meanings") or [])
     if kind == "사례 분류":
-        return " / ".join(sorted(c.get("cases") or []))
+        return " / ".join(sorted(c.get("cases") or [], key=stem_key))   # 정리한 글자로 정렬 (따옴표 하나로 순서가 바뀌지 않게)
     head = str(c.get("question") or c.get("statement") or c.get("sentence") or "")
     if kind in ("용어 뜻", "헷갈리는 쌍", "틀린 설명"):
-        return " / ".join([head, *sorted(c.get("options") or [])])
+        return " / ".join([head, *sorted(c.get("options") or [], key=stem_key)])
     if kind == "칩 빈칸":
-        return " / ".join([head, *sorted(c.get("chips") or [])])
+        return " / ".join([head, *sorted(c.get("chips") or [], key=stem_key)])
     return head
 
 
@@ -333,7 +333,8 @@ def check(q: Quiz, desc: str, card_id: int | None = None) -> list[str]:
         it = judged.get(i)
         # 참이어야 하는 문장은 참만. 거짓이어야 하는 문장은 거짓 또는 애매: 오답 칩을 넣으면 말이 안 되는 문장이 자주 생기는데
         # 그것도 학습자에게는 오답이다. 애매까지 탈락시키면 2026-11-24 칩 빈칸 5개 중 4번이 그 이유로만 다시 출제됐다
-        ok = {TRUE} if should else {FALSE, UNSURE}
+        # O/X 의 X 문장은 그 문장 자체가 문제라서 애매(상황에 따라 다름)를 받지 않는다. 거짓이라고 확인된 것만 (#317 리뷰)
+        ok = {TRUE} if should else ({FALSE} if q.kind == "O/X" else {FALSE, UNSURE})
         if it is None:
             problems.append(f"{i}번 문장을 판단하지 않았어요")
         elif it["judge"] not in ok:
