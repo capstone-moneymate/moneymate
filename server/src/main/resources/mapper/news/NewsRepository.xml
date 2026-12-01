@@ -46,6 +46,7 @@
             <arg column="source_published_at" javaType="java.time.OffsetDateTime"/>
             <arg column="source_published_date" javaType="java.time.LocalDate"/>
             <arg column="step_count" javaType="_int"/>
+            <arg column="lab_topic" javaType="String"/>
         </constructor>
     </resultMap>
 
@@ -58,7 +59,8 @@
                COALESCE(rs.url, c.source_links -> 0 ->> 'url')          AS source_url,
                rs.published_at   AS source_published_at,
                rs.published_date AS source_published_date,
-               (SELECT count(*) FROM steps s WHERE s.card_id = c.id)    AS step_count
+               (SELECT count(*) FROM steps s WHERE s.card_id = c.id)    AS step_count,
+               c.model_info -> 'select' ->> 'lab'                       AS lab_topic
           FROM cards c
           LEFT JOIN concepts k      ON k.id = c.start_concept
           LEFT JOIN card_sources cs ON cs.card_id = c.id AND cs.is_main
@@ -115,6 +117,8 @@
            AND <include refid="visibleStatus"/>
            AND rs.ticker IS NOT NULL
            AND rs.market IN ('KR', 'US')
+           -- worker 가 차트 후보가 아니라고 남긴 카드는 뺀다 (select.stock = false: ETF 움직임 카드. 종목은 있지만 주가 이야기가 아니다)
+           AND COALESCE(c.model_info -> 'select' ->> 'stock', 'true') &lt;&gt; 'false'
            AND EXISTS (SELECT 1 FROM prices p WHERE p.ticker = rs.ticker AND p.market = rs.market)
          ORDER BY (c.model_info -> 'select' ->> 'chart') = 'true' DESC NULLS LAST, c.id
          LIMIT 1

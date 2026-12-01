@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { useSubmitAnswer } from '@/api/cards'
 import { DailyLimitError } from '@/api/client'
+import { Mate } from '@/components/Mate'
 import type { AnswerResult, JudgementStep, PastAnswer, PastInput } from '@/types/card'
 import { NotAnswered } from '@/pages/tab1/steps/AnswerFeedback'
 import { StepFrame } from '@/pages/tab1/steps/StepFrame'
@@ -66,21 +67,18 @@ export const ReasonView = ({ step, onNext, past }: ReasonViewProps) => {
       },
     })
 
+  // 채점을 기다리는 동안: 내가 낸 답을 다시 보여 주는 대기 화면
+  if (submit.isPending) {
+    return <Grading choice={choice === null ? null : step.choices[choice]} reason={reason.trim()} />
+  }
+
   return (
     <StepFrame
       badge="마지막 · 내 판단 적어보기"
       heading={step.question}
       mood="smile"
-      buttonLabel={
-        reviewing
-          ? past
-            ? '피드백 다시 보기'
-            : '다음'
-          : submit.isPending
-            ? '채점 중…'
-            : '제출하고 피드백 받기'
-      }
-      buttonDisabled={!reviewing && (!ready || submit.isPending)}
+      buttonLabel={reviewing ? (past ? '피드백 다시 보기' : '다음') : '제출하고 피드백 받기'}
+      buttonDisabled={!reviewing && !ready}
       onButton={() => (reviewing ? onNext(past?.result) : send())}
     >
       {/* UI 시안 app.html 의 판단 화면: 상황 설명(회색 칸) → 나의 판단 → 근거 */}
@@ -150,3 +148,38 @@ export const ReasonView = ({ step, onNext, past }: ReasonViewProps) => {
     </StepFrame>
   )
 }
+
+/**
+ * 판단해보기 채점 대기 화면: 마스코트 + "AI가 채점 중이에요" + 내가 고른 판단과 쓴 근거 카드(빛이 훑고 지나간다).
+ * 채점이 얼마나 걸릴지 화면은 알 수 없어서 진행률이나 남은 시간은 보여 주지 않는다
+ */
+const Grading = ({ choice, reason }: { choice: string | null; reason: string }) => (
+  <StepFrame buttonLabel="잠시만 기다려 주세요" buttonDisabled onButton={() => {}}>
+    <div className="flex flex-col items-center pt-6 text-center" role="status">
+      <Mate mood="think" className="size-[92px]" />
+      <p className="font-display mt-2 text-[23px] leading-tight">
+        AI가 채점 중이에요
+        <span className="mm-wait-dots" aria-hidden>
+          <i />
+          <i />
+          <i />
+        </span>
+      </p>
+    </div>
+    <div className="mm-box mm-scan mt-3.5 px-4 py-3.5">
+      {choice && (
+        <>
+          <small className="text-blue-ink block text-[12.5px] font-extrabold">내 판단</small>
+          <strong className="mt-0.5 mb-2 block text-[15.5px] font-extrabold">{choice}</strong>
+        </>
+      )}
+      <small className="text-blue-ink block text-[12.5px] font-extrabold">내가 쓴 근거</small>
+      <p className="text-sub mt-0.5 text-[14.5px] leading-relaxed font-medium [overflow-wrap:anywhere]">
+        {reason}
+      </p>
+    </div>
+    <p className="text-faint mt-3 text-center text-[13px] font-semibold">
+      선택은 채점하지 않고, 근거의 질만 봐요
+    </p>
+  </StepFrame>
+)

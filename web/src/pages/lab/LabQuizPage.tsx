@@ -2,19 +2,14 @@ import { useEffect, useState } from 'react'
 import { Link, Navigate, useNavigate, useParams } from 'react-router'
 import { useSummary } from '@/api/mypage'
 import { Mate } from '@/components/Mate'
-import { LAB_RECS, LAB_TOPICS, labItem } from '@/pages/lab/labData'
-import type { LabQuiz, LabRec, LabTopic } from '@/pages/lab/labData'
-import { labStatus, loadLab, saveLab } from '@/pages/lab/labProgress'
+import { LAB_GROUPS, LAB_QUIZ_TOTAL, LAB_TOPICS, labTopic } from '@/pages/lab/labData'
+import type { LabQuiz, LabTopic } from '@/pages/lab/labData'
+import { LabSpecimen } from '@/pages/lab/LabSpecimen'
+import { labStatus, loadLab, saveLab, useLabSync } from '@/pages/lab/labProgress'
 import type { LabProgress } from '@/pages/lab/labProgress'
 import { Cheer } from '@/pages/tab1/Cheer'
 import { LessonTop } from '@/pages/tab1/LessonTop'
 import { VerdictIcon } from '@/pages/tab1/steps/AnswerFeedback'
-
-/** 한 단계: 개념 설명(c) 또는 문제(q) */
-interface LabStep {
-  t: 'c' | 'q'
-  it: LabTopic | LabRec
-}
 
 /** 문제 하나를 푸는 동안의 상태 */
 interface QuizState {
@@ -84,76 +79,68 @@ const answerText = (q: LabQuiz) =>
         ? `“${q.o[q.a]}”`
         : ''
 
-/** 기초 자료는 개념 → 문제, 큰손 기록은 고른 문제부터 남은 문제까지 이어서 푼다 */
-const buildSteps = (kind: string, id: string, progress: LabProgress): LabStep[] => {
-  if (kind === 'topic') {
-    const it = LAB_TOPICS.find((x) => x.id === id)
-    return it
-      ? [
-          { t: 'c', it },
-          { t: 'q', it },
-        ]
-      : []
-  }
-  const from = LAB_RECS.findIndex((x) => x.id === id)
-  if (from < 0) return []
-  return LAB_RECS.slice(from)
-    .filter((r, j) => j === 0 || labStatus(progress, r.id) !== 'done')
-    .map((it) => ({ t: 'q' as const, it }))
-}
-
 /**
- * 분석 자료 퀴즈 화면 (/lab/topic/:id, /lab/rec/:id). UI 시안 app.html 의 자료 퀴즈를 옮겼다.
+ * 분석 자료 퀴즈 화면 (/lab/topic/:id). 자료 하나를 개념 한 장 → (실제 자료 한 장) → 퀴즈 3문제로 푼다.
+ * 실제 자료 장은 실제 데이터가 있는 자료(topic.doc)에만 있다.
  * 문제 종류 다섯 가지: 객관식 · O/X · 빈칸 채우기 · 짝 맞추기 · 순서 맞추기.
  * 아래 버튼은 [잘 모르겠어요] [확인]. 잘 모르겠어요는 고르지 않아도 누를 수 있고 정답을 보여 준다.
- * 모든 자료를 다 풀면 마지막에 완료 화면이 나온다.
+ * 마지막 문제를 풀면 그 자료를 "완료"로 저장하고, 모든 자료를 다 풀었으면 완료 화면이 나온다.
  */
 export const LabQuizPage = () => {
-  const { kind = '', id = '' } = useParams()
+  const { id = '' } = useParams()
+  const topic = labTopic(id)
+  if (!topic) return <Navigate to="/lab" replace />
   // key: 다른 자료로 바뀌면 처음부터
-  return <LabSession key={`${kind}:${id}`} kind={kind} id={id} />
+  return <LabSession key={id} topic={topic} />
 }
 
-const LabSession = ({ kind, id }: { kind: string; id: string }) => {
+const LabSession = ({ topic }: { topic: LabTopic }) => {
   const navigate = useNavigate()
-  const [progress, setProgress] = useState(loadLab)
-  const [steps] = useState(() => buildSteps(kind, id, progress))
-  const [states, setStates] = useState(() => steps.map((s) => initState(s.it.quiz)))
+  const [local, setProgress] = useState(loadLab)
+  const progress = useLabSync(local) // 서버 기록을 합친다 (다른 기기에서 푼 것도 보인다)
+  const [states, setStates] = useState(() => topic.quizzes.map(initState))
+  /** 0 = 개념 설명, (실제 자료가 있으면 1 = 실제 자료), 그 뒤 = 문제 */
   const [index, setIndex] = useState(0)
   const [finished, setFinished] = useState(false)
-  const step = steps[index]
+  const total = topic.quizzes.length
 
   // 처음 연 자료는 "이어 풀기"로 저장해 둔다 (분석 자료 홈이 다시 읽는다)
   useEffect(() => {
-    if (step && labStatus(loadLab(), step.it.id) === 'new') {
-      saveLab(step.it.id, { st: 'started' })
-    }
-  }, [step])
+    if (labStatus(loadLab(), topic.id) === 'new') saveLab(topic.id, { st: 'started' })
+  }, [topic.id])
 
-  if (!step || !labItem(id)) return <Navigate to="/lab" replace />
   if (finished) return <LabResult progress={progress} />
 
-  const q = step.it.quiz
-  const st = states[index]
+  /** 문제 앞에 오는 장 수: 개념 1장 + 실제 자료 1장(있을 때) */
+  const intro = topic.doc ? 2 : 1
+  const asked = index >= intro
+  const qi = index - intro
+  const q = topic.quizzes[Math.max(qi, 0)]
+  const st = states[Math.max(qi, 0)]
   const update = (patch: Partial<QuizState>) =>
-    setStates(states.map((s, i) => (i === index ? { ...s, ...patch } : s)))
+    setStates(states.map((s, i) => (i === qi ? { ...s, ...patch } : s)))
 
   const check = (unsure: boolean) => {
-    const next = { ...st, done: true, skip: unsure && !isReady(q, st) }
-    update(next)
-    setProgress(saveLab(step.it.id, { st: 'done', ok: isRight(q, next) }))
+    const next = states.map((s, i) =>
+      i === qi ? { ...s, done: true, skip: unsure && !isReady(q, s) } : s,
+    )
+    setStates(next)
+    // 마지막 문제까지 풀면 이 자료를 완료로 저장한다
+    if (qi === total - 1) {
+      const right = topic.quizzes.filter((quiz, i) => isRight(quiz, next[i])).length
+      setProgress(saveLab(topic.id, { st: 'done', right, total }))
+    }
   }
 
   const goOn = () => {
-    if (index < steps.length - 1) setIndex(index + 1)
-    else if ([...LAB_TOPICS, ...LAB_RECS].every((x) => labStatus(progress, x.id) === 'done'))
-      setFinished(true)
+    if (qi < total - 1) setIndex(index + 1)
+    else if (LAB_TOPICS.every((x) => labStatus(progress, x.id) === 'done')) setFinished(true)
     else void navigate('/lab')
   }
 
-  const asked = step.t === 'q'
   const ok = asked && st.done ? isRight(q, st) : null
-  const percent = Math.round(((index + 1 + (asked && st.done ? 1 : 0)) / (steps.length + 1)) * 100)
+  // 앞 장 + 문제 수만큼. 문제는 채점하면 그 칸이 찬다
+  const percent = Math.round(((index + (asked && st.done ? 1 : 0)) / (total + intro)) * 100)
   const tone = ok === null ? '' : st.skip ? 'hm' : ok ? 'ok' : 'no'
   const answer = answerText(q)
   const tail = answer ? `, 정답은 ${answer}예요` : ''
@@ -165,14 +152,18 @@ const LabSession = ({ kind, id }: { kind: string; id: string }) => {
       <div className="min-h-0 flex-1 overflow-y-auto">
         {/* key: 단계가 바뀌면 내용이 옆에서 다시 들어온다 */}
         <div className="mm-l-body" key={index}>
-          {step.t === 'c' ? (
-            <ConceptBody topic={step.it as LabTopic} />
+          {index === 0 ? (
+            <ConceptBody topic={topic} />
+          ) : !asked && topic.doc ? (
+            <LabSpecimen doc={topic.doc} name={topic.name} />
           ) : (
             <>
               <div className="mm-say">
                 <Mate mood={ok ? 'happy' : 'think'} />
                 <div className="mm-bub">
-                  <small>{q.hint}</small>
+                  <small>
+                    {topic.name} {qi + 1} / {total} · {q.hint}
+                  </small>
                   <p>{q.q}</p>
                 </div>
               </div>
@@ -182,10 +173,10 @@ const LabSession = ({ kind, id }: { kind: string; id: string }) => {
         </div>
       </div>
 
-      {step.t === 'c' ? (
+      {!asked ? (
         <div className="mm-l-foot">
           <button type="button" onClick={() => setIndex(index + 1)} className="mm-btn">
-            알겠어요
+            {index < intro - 1 ? '다음 · 실제 자료 보기' : '알겠어요, 문제로 확인하기'}
           </button>
         </div>
       ) : !st.done ? (
@@ -218,7 +209,7 @@ const LabSession = ({ kind, id }: { kind: string; id: string }) => {
             <p className="mm-why">{q.e}</p>
           </div>
           <button type="button" onClick={goOn} className="mm-btn">
-            계속하기
+            {qi < total - 1 ? '다음 문제' : '마치기'}
           </button>
         </div>
       )}
@@ -237,12 +228,13 @@ const LabTop = ({ percent, onBack }: { percent: number; onBack?: () => void }) =
   />
 )
 
+/** 개념 한 장: 한 줄 정의 · 설명 */
 const ConceptBody = ({ topic }: { topic: LabTopic }) => (
   <>
     <div className="mm-say">
       <Mate mood="hi" />
       <div className="mm-bub">
-        <small>분석 자료 기초 · {topic.name}</small>
+        <small>분석 자료 · {topic.name}</small>
         <p>이 자료, 들어본 적 있나요?</p>
       </div>
     </div>
@@ -273,29 +265,21 @@ const QuizBody = ({ q, st, update }: QuizBodyProps) => {
 
   if (q.kind === 'mcq') {
     return (
-      <>
-        {q.ctx && (
-          <p className="mm-ctx">
-            <small>{q.ctx[0]}</small>
-            {q.ctx[1]}
-          </p>
-        )}
-        <div className="mm-opts">
-          {q.o.map((option, i) => (
-            <button
-              key={option}
-              type="button"
-              disabled={show}
-              onClick={() => update({ sel: i })}
-              aria-pressed={!show && st.sel === i}
-              className={`mm-opt ${mark(i === q.a, i === st.sel)}`}
-            >
-              <span className="k">{'ABC'[i]}</span>
-              {option}
-            </button>
-          ))}
-        </div>
-      </>
+      <div className="mm-opts">
+        {q.o.map((option, i) => (
+          <button
+            key={option}
+            type="button"
+            disabled={show}
+            onClick={() => update({ sel: i })}
+            aria-pressed={!show && st.sel === i}
+            className={`mm-opt ${mark(i === q.a, i === st.sel)}`}
+          >
+            <span className="k">{'ABC'[i]}</span>
+            {option}
+          </button>
+        ))}
+      </div>
     )
   }
 
@@ -437,8 +421,7 @@ const QuizBody = ({ q, st, update }: QuizBodyProps) => {
 /** 모든 자료를 다 풀었을 때의 완료 화면 */
 const LabResult = ({ progress }: { progress: LabProgress }) => {
   const streak = useSummary().data?.streakDays
-  const all = [...LAB_TOPICS, ...LAB_RECS]
-  const right = all.filter((x) => progress[x.id]?.ok).length
+  const right = LAB_TOPICS.reduce((n, x) => n + (progress[x.id]?.right ?? 0), 0)
 
   return (
     <div className="relative flex h-full flex-col overflow-hidden">
@@ -448,8 +431,8 @@ const LabResult = ({ progress }: { progress: LabProgress }) => {
         <div className="mm-l-body">
           <div className="mm-done-top">
             <Mate mood="happy" />
-            <h2>자료 퀴즈 완료!</h2>
-            <p>이제 큰손의 기록을 읽을 수 있어요.</p>
+            <h2>분석 자료 완료!</h2>
+            <p>이제 뉴스에 나오는 자료를 직접 찾아 읽을 수 있어요.</p>
           </div>
           <dl className="mm-scores">
             <div className="mm-score main">
@@ -463,7 +446,7 @@ const LabResult = ({ progress }: { progress: LabProgress }) => {
               <dt>맞힌 문제</dt>
               <dd>
                 {right}
-                <small> / {all.length}</small>
+                <small> / {LAB_QUIZ_TOTAL}</small>
               </dd>
             </div>
             <div className="mm-score">
@@ -475,18 +458,18 @@ const LabResult = ({ progress }: { progress: LabProgress }) => {
             </div>
           </dl>
           <div className="mm-h-sec">
-            <h3>오늘 배운 자료</h3>
+            <h3>배운 자료</h3>
           </div>
           <ul className="mm-did">
-            {[
-              '13F 보고서 · 액티브 ETF',
-              '내부자 거래 공시 · 실적 발표',
-              '사업보고서 · 애널리스트 리포트',
-              `큰손 기록으로 풀어보기 ${LAB_RECS.length}문제`,
-            ].map((line) => (
-              <li key={line}>
+            {LAB_GROUPS.map((g) => (
+              <li key={g.id}>
                 <VerdictIcon ok />
-                <span>{line}</span>
+                <span>
+                  {g.title} ·{' '}
+                  {LAB_TOPICS.filter((x) => x.group === g.id)
+                    .map((x) => x.name)
+                    .join(', ')}
+                </span>
               </li>
             ))}
           </ul>

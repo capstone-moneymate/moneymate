@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { isAxiosError } from 'axios'
 import { apiClient, USE_MOCK } from '@/api/client'
 import { getLoginId, getUserId, resetUserId, setLoginId, setUserId } from '@/lib/userId'
+import { adoptLab } from '@/pages/lab/labProgress'
 
 /**
  * 회원가입·로그인 API (C, server auth 패키지, docs/modules/auth_api.md).
@@ -50,6 +51,8 @@ type Credentials = { loginId: string; password: string }
 const useOnSignedIn = () => {
   const queryClient = useQueryClient()
   return (me: Me) => {
+    // 둘러보기로 이 기기에서 푼 분석 자료 기록을 계정 쪽으로 옮긴다 (ID 가 바뀌면 안 보이게 되므로)
+    adoptLab(getUserId(), me.userId)
     setUserId(me.userId)
     setLoginId(me.loginId)
     queryClient.setQueryData(ME_KEY, me)

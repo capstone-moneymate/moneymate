@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useMemo, useState } from 'react'
 import { Link } from 'react-router'
 import { Mate } from '@/components/Mate'
 import { withReview } from '@/lib/review'
@@ -11,21 +11,15 @@ const todayKst = (): string => new Date(Date.now() + 9 * 3600_000).toISOString()
 
 const pad = (n: number) => String(n).padStart(2, '0')
 
-/** 'yyyy-MM' 두 달 사이(양끝 포함)의 달 목록 */
-const monthsBetween = (from: string, to: string): string[] => {
-  let [y, m] = from.split('-').map(Number)
-  const [ty, tm] = to.split('-').map(Number)
-  const out: string[] = []
-  while (y < ty || (y === ty && m <= tm)) {
-    out.push(`${y}-${pad(m)}`)
-    m += 1
-    if (m > 12) {
-      m = 1
-      y += 1
-    }
-  }
-  return out
+/** 'yyyy-MM' 에서 by 달만큼 옮긴 달 */
+const shiftMonth = (month: string, by: number): string => {
+  const [y, m] = month.split('-').map(Number)
+  const total = y * 12 + (m - 1) + by
+  return `${Math.floor(total / 12)}-${pad((total % 12) + 1)}`
 }
+
+/** 지난 달은 이만큼까지 넘겨 볼 수 있다 */
+const MAX_MONTHS_BACK = 12
 
 /** 그 달 칸 목록. 앞쪽 빈칸은 null (일요일 시작) */
 const monthCells = (month: string): (string | null)[] => {
@@ -50,50 +44,58 @@ interface StudyCalendarProps {
 }
 
 /**
- * 탭3 학습 달력 (UI 시안 app.html 의 달력). 문제를 푼 날(KST)에 파란 동그라미, 오늘은 진한 테두리.
- * 달은 옆으로 밀어 넘기고(처음엔 이번 달), 동그라미 날을 누르면 그날 푼 카드뉴스가 아래에 나온다.
+ * 탭3 학습 달력. 문제를 푼 날(KST)에 파란 동그라미, 오늘은 진한 테두리.
+ * 한 달을 화면 폭에 꽉 채워 보여 주고 위의 ‹ › 화살표로 달을 넘긴다 (처음엔 이번 달, 기록이 없는 지난 달도 볼 수 있다).
+ * 동그라미 날을 누르면 그날 푼 카드뉴스가 아래에 나온다.
  */
 export const StudyCalendar = ({ days, streakDays }: StudyCalendarProps) => {
   const today = todayKst()
+  const thisMonth = today.slice(0, 7)
   const byDate = useMemo(() => new Map(days.map((d) => [d.date, d.cards])), [days])
-  const months = useMemo(() => {
-    const thisMonth = today.slice(0, 7)
-    const first = days.reduce((min, d) => (d.date < min ? d.date : min), today).slice(0, 7)
-    return monthsBetween(first, thisMonth)
-  }, [days, today])
+  const [month, setMonth] = useState(thisMonth)
   const [selected, setSelected] = useState<string | null>(null)
-  const scroller = useRef<HTMLDivElement>(null)
 
-  // 처음 열면 이번 달(맨 오른쪽)을 보여 준다
-  useEffect(() => {
-    const el = scroller.current
-    if (el) el.scrollLeft = el.scrollWidth
-  }, [months.length])
-
+  const isThisMonth = month === thisMonth
+  const canGoBack = month > shiftMonth(thisMonth, -MAX_MONTHS_BACK)
+  const studiedDays = days.filter((d) => d.date.startsWith(month) && d.cards.length > 0).length
   const selectedCards = selected ? (byDate.get(selected) ?? []) : []
 
+  const go = (next: string) => {
+    setMonth(next)
+    setSelected(null) // 고른 날은 그 달에만 뜻이 있다
+  }
+
   return (
-    <section>
-      <h2 className="px-5 text-xl font-extrabold tracking-[-0.02em]">학습 달력</h2>
-      <div
-        ref={scroller}
-        className="mt-2.5 flex snap-x snap-mandatory scroll-px-5 gap-2.5 overflow-x-auto px-5 pt-0.5 pb-1.5"
-      >
-        {months.map((month) => (
-          <MonthGrid
-            key={month}
-            month={month}
-            today={today}
-            studied={byDate}
-            selected={selected}
-            onSelect={(d) => setSelected((cur) => (cur === d ? null : d))}
-          />
-        ))}
+    <section className="px-5">
+      <div className="flex items-center justify-between gap-2">
+        <h2 className="text-xl font-extrabold tracking-[-0.02em]">학습 달력</h2>
+        {isThisMonth ? (
+          streakDays > 0 && <span className="mm-chip butter">{streakDays}일째 연속</span>
+        ) : (
+          <button type="button" className="mm-chip" onClick={() => go(thisMonth)}>
+            오늘로
+          </button>
+        )}
       </div>
 
-      <div className="mt-3 px-5">
+      <MonthGrid
+        month={month}
+        today={today}
+        studied={byDate}
+        studiedDays={studiedDays}
+        selected={selected}
+        onSelect={(d) => setSelected((cur) => (cur === d ? null : d))}
+        onPrev={canGoBack ? () => go(shiftMonth(month, -1)) : undefined}
+        onNext={isThisMonth ? undefined : () => go(shiftMonth(month, 1))}
+      />
+
+      <div className="mt-3">
         {selected ? (
           <DayCards date={selected} cards={selectedCards} onClose={() => setSelected(null)} />
+        ) : studiedDays === 0 && !isThisMonth ? (
+          <p className="bg-mist text-sub rounded-[18px] p-3.5 text-center text-[14.5px] font-bold">
+            이 달에는 학습한 날이 없어요.
+          </p>
         ) : (
           <div className="mm-note">
             <Mate mood={streakDays > 0 ? 'wink' : 'smile'} />
@@ -115,16 +117,55 @@ interface MonthGridProps {
   month: string
   today: string
   studied: Map<string, CalendarCard[]>
+  /** 그 달에 학습한 날 수 */
+  studiedDays: number
   selected: string | null
   onSelect: (date: string) => void
+  /** 없으면 그 방향 화살표를 끈다 (이번 달의 다음, 가장 오래된 달의 이전) */
+  onPrev?: () => void
+  onNext?: () => void
 }
 
-const MonthGrid = ({ month, today, studied, selected, onSelect }: MonthGridProps) => {
+const MonthGrid = ({
+  month,
+  today,
+  studied,
+  studiedDays,
+  selected,
+  onSelect,
+  onPrev,
+  onNext,
+}: MonthGridProps) => {
   const [y, m] = month.split('-').map(Number)
   return (
-    <div className="mm-box w-[90%] shrink-0 snap-center px-3 pt-4 pb-3.5">
-      <p className="text-center text-[17px] font-extrabold">
-        {y}년 {m}월
+    <div className="mm-box mt-2.5 px-3 pt-3.5 pb-4">
+      <div className="flex items-center justify-between gap-2">
+        <button
+          type="button"
+          className="mm-cal-arrow"
+          onClick={onPrev}
+          disabled={!onPrev}
+          aria-label="지난 달"
+        >
+          ‹
+        </button>
+        <p className="text-[17px] font-extrabold" aria-live="polite">
+          {y}년 {m}월
+        </p>
+        <button
+          type="button"
+          className="mm-cal-arrow"
+          onClick={onNext}
+          disabled={!onNext}
+          aria-label="다음 달"
+        >
+          ›
+        </button>
+      </div>
+      <p className="mt-1.5 text-center">
+        <span className={`mm-chip ${studiedDays ? '' : 'gray'}`}>
+          {studiedDays ? `이 달 ${studiedDays}일 학습` : '학습 기록이 없는 달'}
+        </span>
       </p>
       <div className="mm-cal">
         {WEEKDAYS.map((w) => (

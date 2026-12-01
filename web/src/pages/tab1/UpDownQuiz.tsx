@@ -1,33 +1,52 @@
 import { useState } from 'react'
 import { Link } from 'react-router'
+import { loadPick, savePick, type UpDownPick } from '@/lib/updownPick'
 import type { StockChart } from '@/types/news'
 
-type Pick = 'up' | 'down'
-
 interface UpDownQuizProps {
+  /**
+   * 퀴즈용으로 맞춘 차트 (StockChartCard 의 quizChart): today 가 퀴즈가 묻는 날, todayClose 가 그날 종가,
+   * candles 는 그 전날까지. 묻는 날의 종가를 모르면 todayClose 가 null 이다
+   */
   chart: StockChart
+  /** 묻는 날이 오늘(홈 카드 날짜)인지. 아니면 가장 최근 거래일을 묻는다 */
+  isToday: boolean
+  /** 답을 골랐을 때. 차트 카드가 가려 둔 그날 가격을 보여 준다 */
+  onPick: () => void
 }
 
 /**
  * 차트 아래 O/X 퀴즈: "오늘 NVDA, 어제보다 올랐을까요?"
- * 정답은 코드가 정한다: 오늘 종가(todayClose) > 어제 종가 → O, < → X, 같으면 둘 다 아님.
- * 장 마감 전(todayClose = null)에는 고른 것만 기억하고, 마감 뒤에 정답·등락률을 보여 준다.
- * 오늘의 카드뉴스로 가는 파란 버튼은 마감 전(고르기 전에도)·마감 뒤 모두 보여 준다.
- * 고른 답은 아직 서버 API 가 없어서 이 기기에만 저장한다(localStorage).
+ * 고르면 바로 정답과 등락률을 보여 준다 (기다리지 않는다). 한 번 고르면 바꿀 수 없다.
+ * 정답은 코드가 정한다: 묻는 날 종가 > 그 전날 종가 → O, < → X, 같으면 둘 다 아님.
+ * 오늘 종가가 아직 없으면(장 마감 전, 휴장일) 가장 최근 거래일을 묻는다. 그날 봉과 가격은 고르기 전까지
+ * 차트 카드가 가려 둔다. 묻는 날의 종가를 알 수 없으면 퀴즈는 내지 않고 카드뉴스 버튼만 보여 준다.
+ * 고른 답은 서버 API 가 없어서 이 기기에만 저장한다 (lib/updownPick).
  */
-export const UpDownQuiz = ({ chart }: UpDownQuizProps) => {
-  const key = `mm:updown:${chart.ticker}:${chart.today}`
-  const [pick, setPick] = useState<Pick | null>(() => loadPick(key))
-  const yesterday = chart.candles[chart.candles.length - 1]
-  const closed = chart.todayClose !== null && yesterday !== undefined
-  const chg = closed ? chart.todayClose! / yesterday.close - 1 : null
-  const answer: Pick | 'flat' | null =
-    chg === null ? null : chg > 0 ? 'up' : chg < 0 ? 'down' : 'flat'
+export const UpDownQuiz = ({ chart, isToday, onPick }: UpDownQuizProps) => {
+  const [pick, setPick] = useState<UpDownPick | null>(() => loadPick(chart.ticker, chart.today))
+  const before = chart.candles[chart.candles.length - 1]
+  const chg = chart.todayClose !== null && before ? chart.todayClose / before.close - 1 : null
 
-  const choose = (next: Pick) => {
-    if (closed) return // 마감 뒤에는 바꿀 수 없다
+  const cardLink = chart.todayCardId && (
+    <Link to={`/news/${chart.todayCardId}`} className="mm-btn sm mt-3">
+      {pick ? '왜 그런지 카드뉴스로 확인하기' : '카드뉴스로 확인하기'}
+    </Link>
+  )
+
+  // 묻는 날의 종가를 모른다: 퀴즈를 내지 않는다
+  if (chg === null) {
+    return cardLink ? <div className="border-line mt-2.5 border-t-2">{cardLink}</div> : null
+  }
+
+  const answer: UpDownPick | 'flat' = chg > 0 ? 'up' : chg < 0 ? 'down' : 'flat'
+  const day = isToday ? '오늘' : dayLabel(chart.today)
+
+  const choose = (next: UpDownPick) => {
+    if (pick) return // 정답을 본 뒤에는 바꿀 수 없다
     setPick(next)
-    savePick(key, next)
+    savePick(chart.ticker, chart.today, next)
+    onPick()
   }
 
   return (
@@ -35,117 +54,52 @@ export const UpDownQuiz = ({ chart }: UpDownQuizProps) => {
       {/* UI 시안 app.html 의 O/X 줄: 왼쪽 질문, 오른쪽에 빨강 O · 파랑 X 버튼 */}
       <div className="flex items-center gap-2">
         <p className="min-w-0 flex-1 text-[15px] leading-snug font-extrabold">
-          오늘 {chart.ticker},
+          {day} {chart.market === 'KR' ? chart.name : chart.ticker},
           <br />
-          어제보다 올랐을까요?
+          {isToday ? '어제' : '전날'}보다 올랐을까요?
         </p>
-        <div className="flex shrink-0 gap-2" role="group" aria-label="오늘 올랐을지 고르기">
+        <div className="flex shrink-0 gap-2" role="group" aria-label={`${day} 올랐을지 고르기`}>
           {(['up', 'down'] as const).map((kind) => (
             <button
               key={kind}
               type="button"
               aria-pressed={pick === kind}
-              disabled={closed}
+              disabled={pick !== null}
               onClick={() => choose(kind)}
               className={`mm-ox ${kind === 'up' ? 'o' : 'x'} ${pick !== null && pick !== kind ? 'dim' : ''}`}
             >
-              {kind === 'up' ? 'O 오른다' : 'X 내린다'}
+              {kind === 'up' ? 'O 올랐다' : 'X 내렸다'}
             </button>
           ))}
         </div>
       </div>
 
-      <QuizResult chart={chart} pick={pick} answer={answer} chg={chg} />
-    </div>
-  )
-}
-
-interface QuizResultProps {
-  chart: StockChart
-  pick: Pick | null
-  answer: Pick | 'flat' | null
-  chg: number | null
-}
-
-/** 고른 뒤 한 줄 안내 / 마감 뒤 정답 */
-const QuizResult = ({ chart, pick, answer, chg }: QuizResultProps) => {
-  // 장 마감 전: 고른 것만 알려 주고, 카드뉴스로 가는 버튼은 고르기 전에도 보여 준다
-  if (answer === null || chg === null) {
-    if (!pick && !chart.todayCardId) return null
-    return (
-      <div role="status">
-        {pick && (
-          <p className="text-sub mt-2.5 text-xs font-semibold">
-            <b className="text-ink">{pick === 'up' ? 'O 오른다' : 'X 내린다'}</b>를 골랐어요.{' '}
-            {closeText(chart.market, chart.today)} 정답을 알려 드려요. 그 전에는 바꿀 수 있어요.
+      {pick ? (
+        <div role="status" className="bg-blue-soft mt-3 rounded-[14px] px-3.5 py-3">
+          <p className="text-[14.5px] leading-normal font-bold">
+            <b className="text-blue-ink">
+              {answer === 'flat' ? '' : pick === answer ? '정답! ' : '아쉬워요. '}
+              {isToday ? '오늘은' : `${day}에는`}
+            </b>{' '}
+            <span
+              className={answer === 'up' ? 'text-up' : answer === 'down' ? 'text-down' : 'text-sub'}
+            >
+              {answer === 'flat'
+                ? '전날과 같은 값으로 마감했어요'
+                : `${(Math.abs(chg) * 100).toFixed(2)}% ${answer === 'up' ? '올랐어요' : '내렸어요'}`}
+            </span>
           </p>
-        )}
-        {chart.todayCardId && (
-          <Link to={`/news/${chart.todayCardId}`} className="mm-btn sm mt-3">
-            카드뉴스로 확인하기
-          </Link>
-        )}
-      </div>
-    )
-  }
-
-  const moved =
-    answer === 'flat'
-      ? '어제와 같은 값으로 마감했어요'
-      : `${(Math.abs(chg) * 100).toFixed(2)}% ${answer === 'up' ? '올랐어요' : '내렸어요'}`
-  const head = !pick ? '오늘은' : pick === answer ? '정답! 오늘은' : '아쉬워요. 오늘은'
-  const tone = answer === 'up' ? 'text-up' : answer === 'down' ? 'text-down' : 'text-sub'
-
-  return (
-    <div role="status" className="bg-blue-soft mt-3 rounded-[14px] px-3.5 py-3">
-      <p className="text-[14.5px] leading-normal font-bold">
-        <b className="text-blue-ink">{head}</b> <span className={tone}>{moved}</span>
-      </p>
-      {chart.todayCardId && (
-        <Link to={`/news/${chart.todayCardId}`} className="mm-btn sm mt-2">
-          왜 그런지 카드뉴스로 확인하기
-        </Link>
+          {cardLink}
+        </div>
+      ) : (
+        cardLink
       )}
     </div>
   )
 }
 
-const loadPick = (key: string): Pick | null => {
-  try {
-    const v = localStorage.getItem(key)
-    return v === 'up' || v === 'down' ? v : null
-  } catch {
-    return null // 사생활 보호 모드 등에서는 저장을 못 한다
-  }
-}
-
-const savePick = (key: string, value: Pick) => {
-  try {
-    localStorage.setItem(key, value)
-  } catch {
-    // 저장 못 해도 화면에서는 고른 상태로 보인다
-  }
-}
-
-/**
- * 장 마감 시각 안내 (한국 시각).
- * 국내: 그날 15:30. 미국: 뉴욕 16:00 = 한국 다음 날 06:00, 서머타임(3월 둘째 일요일~11월 첫째 일요일)이면 05:00.
- */
-const closeText = (market: StockChart['market'], today: string) => {
-  if (market === 'KR') return '오늘 오후 3시 30분 장이 끝나면'
-  const [y, m, d] = today.split('-').map(Number)
-  const closeUtcHour = isUsDst(y, m, d) ? 20 : 21 // 뉴욕 16:00 = UTC 20시(서머타임) / 21시
-  const kst = new Date(Date.UTC(y, m - 1, d, closeUtcHour + 9)) // 한국 = UTC+9
-  const day = '일월화수목금토'[kst.getUTCDay()]
-  return `미국 장이 끝나는 ${kst.getUTCMonth() + 1}/${kst.getUTCDate()}(${day}) 오전 ${kst.getUTCHours()}시(한국 시각)에`
-}
-
-/** 미국 서머타임 기간인가: 3월 둘째 일요일 ~ 11월 첫째 일요일 전날 */
-const isUsDst = (y: number, m: number, d: number) => {
-  const nthSunday = (month: number, n: number) => {
-    const first = new Date(Date.UTC(y, month - 1, 1)).getUTCDay()
-    return 1 + ((7 - first) % 7) + (n - 1) * 7
-  }
-  const t = Date.UTC(y, m - 1, d)
-  return t >= Date.UTC(y, 2, nthSunday(3, 2)) && t < Date.UTC(y, 10, nthSunday(11, 1))
+/** '2026-11-27' → '11/27(금)' */
+const dayLabel = (date: string): string => {
+  const [y, m, d] = date.split('-').map(Number)
+  return `${m}/${d}(${'일월화수목금토'[new Date(Date.UTC(y, m - 1, d)).getUTCDay()]})`
 }

@@ -170,7 +170,7 @@ public class NewsService {
         CardRow c = repository.findCard(cardId, includePending).orElseThrow(() -> new CardNotFound(cardId));
         List<Map<String, Object>> steps = repository.findSteps(cardId).stream().map(this::step).toList();
         return new CardDetail(String.valueOf(c.id()), c.cardType(), c.title(), c.theme(), sourceName(c),
-                c.sourceUrl(), sourcePublishedAt(c), c.ticker(), slides(c.slidesJson()), steps);
+                c.sourceUrl(), sourcePublishedAt(c), c.ticker(), c.labTopic(), slides(c.slidesJson()), steps);
     }
 
     // --- 지수 ---
@@ -201,7 +201,7 @@ public class NewsService {
 
     NewsCardSummary summary(CardRow c) {
         return new NewsCardSummary(String.valueOf(c.id()), c.cardType(), c.title(), summaryText(c.slidesJson()),
-                c.theme(), sourceName(c), c.sourceUrl(), sourcePublishedAt(c), c.stepCount());
+                c.theme(), sourceName(c), c.sourceUrl(), sourcePublishedAt(c), c.stepCount(), c.labTopic());
     }
 
     /** 첫 슬라이드("무슨 일이 있었나요?") 본문. SUMMARY_MAX 글자를 넘으면 자르고 … 를 붙인다. */

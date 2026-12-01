@@ -16,7 +16,9 @@
 - 단계 하나가 실패해도 나머지는 계속 돌리고, 마지막에 실패가 있으면 종료 코드 1 (cron·스케줄러가 알 수 있게).
 - ETF 수집기는 실패하면 1을 돌려준다 (B 요청 4). 그 값을 그대로 단계 실패로 본다.
 - 선별 점수는 compute/source_select.py 의 함수를 쓰고, 여기서는 DB 에서 표를 읽어 넘기기만 한다.
-- Claude 는 점수 1점 이상 후보만 분류(Haiku)하고, 고른 최대 3건만 출제(Sonnet)한다.
+- Claude 는 점수 1점 이상 후보만 분류(Haiku)하고, 고른 최대 4건만 출제(Sonnet)한다.
+- 4장 중 1장은 분석 자료 탭과 이어지는 카드다 (generate/lab_link.py): 실적 공시·거시 발표가 있으면 그중 1위,
+  없으면 액티브 ETF 움직임 카드 (generate/etf_move_card.py). 나머지 3장은 선별 점수로 고른다.
 """
 import argparse
 import json
@@ -35,7 +37,7 @@ from compute.source_select import (Candidate, cross_section_scores, own_history_
 
 KST = ZoneInfo("Asia/Seoul")
 LOG_PATH = Path(__file__).resolve().parents[1] / "logs" / "run_daily.jsonl"
-MAX_CARDS = 3  # 하루 카드 수 (기술확정안 "고르기 최대 3건")
+MAX_CARDS = 4  # 하루 카드 수: 선별 3장 + 분석 자료 연결 카드 1장 (2026-12-01 C 결정. 그 전에는 3장)
 MAX_CLASSIFY = 10  # Haiku 분류 상한 (점수 높은 순). 비용을 묶는다
 SCHEDULE_TIME = (8, 0)  # KST
 # 장 마감(15:30) 뒤 그날 국내 일봉을 한 번 더 받는다 → 홈 종목 차트 O/X 퀴즈 정답(todayClose)이 그날 안에 나온다.
@@ -328,6 +330,38 @@ def compose_selected(picked: list[Candidate], card_date: date) -> list[int]:
     return ids
 
 
+def load_caps(target: date) -> dict[str, float] | None:
+    """그날 국내 전 종목 시가총액 (홈 차트 하한용, stock_move_card.market_caps). 못 받으면 None → 하한을 보지 않는다."""
+    from generate.stock_move_card import market_caps
+
+    return market_caps(target)
+
+
+def etf_move_candidate(target: date, picked: list[Candidate]) -> Candidate | None:
+    """분석 자료 연결 카드 후보: 액티브 ETF 가 보유 수량을 가장 많이 바꾼 종목 (generate/etf_move_card.py).
+    이미 고른 종목은 뺀다. 고를 종목이 없으면 None."""
+    from db import get_conn
+    from generate.etf_move_card import prepare
+
+    exclude = {c.extra["source"].get("ticker") for c in picked if c.extra.get("source", {}).get("ticker")}
+    with get_conn() as conn:
+        cand = prepare(conn, target, exclude)
+        conn.commit()
+    if cand:
+        print(f"  분석 자료 연결 카드 후보: {cand.extra['source']['title']}")
+    return cand
+
+
+def split_linked(top: list[Candidate]) -> tuple[Candidate | None, list[Candidate]]:
+    """(분석 자료와 이어지는 자료 1건, 나머지 후보). 같은 회사·사건의 다른 자료는 나머지에서도 뺀다."""
+    from generate.lab_link import pick
+
+    linked = pick(top)
+    if linked is None:
+        return None, list(top)
+    return linked, [c for c in top if c is not linked and c.event_key != linked.event_key]
+
+
 def stock_move_candidate(target: date, picked: list[Candidate]) -> Candidate | None:
     """그날 시장 반응 1위 국내 종목의 움직임 카드 후보 (generate/stock_move_card.py). 이미 고른 종목은 뺀다."""
     from db import get_conn
@@ -343,20 +377,23 @@ def stock_move_candidate(target: date, picked: list[Candidate]) -> Candidate | N
 
 
 def ensure_chart_card(picked: list[Candidate], target: date, card_date: date) -> list[int]:
-    """출제 뒤: 종목 카드 중 점수 1위를 차트 카드로 표시한다 (cards.model_info.select.chart).
-    종목 카드를 하나도 만들지 못했으면(출제 실패 등) 시장 반응 1위 종목 카드를 한 번 더 만들어 본다.
+    """출제 뒤: 시가총액 하한을 넘는 종목 카드 중 점수 1위를 차트 카드로 표시한다 (cards.model_info.select.chart).
+    그런 카드를 하나도 만들지 못했으면(출제 실패 등) 시장 반응 1위 종목 카드를 한 번 더 만들어 본다
+    (이미 종목 움직임 카드를 만든 날은 다시 만들지 않는다: 하한을 넘는 종목이 없어 하한 없이 고른 날).
     새로 만든 카드 id 를 돌려준다."""
-    from generate.stock_move_card import (chart_candidate, is_stock_candidate, save_select_info,
+    from generate.stock_move_card import (chart_candidate, is_big, is_stock_candidate, save_select_info,
                                           select_info)
 
+    caps = load_caps(target)
     made = [c for c in picked if c.extra.get("card_id")]
     new_ids: list[int] = []
-    if not any(is_stock_candidate(c) for c in made):
+    has_move_card = any(c.is_price_card and is_stock_candidate(c) for c in made)
+    if not any(is_big(c, caps) for c in made) and not has_move_card:
         filler = stock_move_candidate(target, picked)  # 출제에 실패한 종목은 빼고 다음 종목
         if filler is not None:
             new_ids = compose_selected([filler], card_date)
             made.append(filler)
-    chart = chart_candidate([c for c in made if c.extra.get("card_id")])
+    chart = chart_candidate([c for c in made if c.extra.get("card_id")], caps)
     save_select_info(select_info(made, chart))
     if chart is None:
         raise RuntimeError("차트를 그릴 종목 카드를 만들지 못했어요")
@@ -395,6 +432,18 @@ def request_new_concepts(card_ids: list[int]) -> str:
 # ------------------------------------------------------------------
 # 4. 탭 2 카드 ③ 지금은 갱신 (기준일 이후 주가·자료·오늘 배운 개념은 날마다 바뀐다)
 # ------------------------------------------------------------------
+
+def fill_quiz_bank(card_ids: list[int]) -> str:
+    """오늘 만든 카드의 개념 퀴즈를 문제 은행에 미리 채운다 (tutor/bank.py, 013). 실패해도 하루 작업은 실패로 치지 않는다:
+    은행이 비어 있어도 튜터는 그 자리에서 문제를 만들어 낸다. 월 한도 여유분을 넘으면 조용히 멈춘다."""
+    try:
+        from db import get_conn
+        from tutor import bank
+
+        return bank.fill_cards(get_conn, card_ids, limit=bank.DAILY_MAX)
+    except Exception as e:  # noqa: BLE001  채우기 때문에 하루 작업을 실패로 남기지 않는다
+        return f"건너뜀 ({e.__class__.__name__}: {e})"
+
 
 def load_published_reasons(conn) -> list[tuple[date, str, list[dict]]]:
     """가장 최근 13F 분기의 published 이유 카드 (분기, 티커, reasons JSON). 카드 ②는 분기마다 scripts/run_reasons.py 가 만든다."""
@@ -451,19 +500,29 @@ def run(target: date, card_date: date, collect: bool = True, llm: bool = True) -
     cands = run_step(report, "선별 점수", score_sources, target) or []
     if llm:
         top = (run_step(report, "분류", classify_candidates, cands) or []) if cands else []
-        picked = select(top, MAX_CARDS)
-        # 탭 1 차트 규칙: 하루 카드 중 최소 1장은 종목 카드. 없으면 점수 최하위를 빼고 시장 반응 1위 종목 카드
-        from generate.stock_move_card import is_stock_candidate, with_stock_card
+        # 분석 자료 연결 카드 1장: 실적 공시·거시 발표가 있으면 그중 1위, 없으면 액티브 ETF 움직임 카드 (lab_link)
+        linked, rest = split_linked(top)
+        picked = select(rest, MAX_CARDS - 1)
+        if linked is None:
+            linked = run_step(report, "분석 자료 연결 카드", etf_move_candidate, target, picked)
+        if linked is None:  # 이어지는 자료도, 움직인 ETF 종목도 없는 날은 선별 카드로 4장을 채운다
+            picked = select(top, MAX_CARDS)
+        others = [linked] if linked else []
+        # 탭 1 차트 규칙: 하루 카드 중 최소 1장은 시가총액 하한을 넘는 종목 카드. 없으면 점수 최하위를 빼고 시장 반응 1위 종목 카드
+        from generate.stock_move_card import is_big, with_stock_card
 
-        if not any(is_stock_candidate(c) for c in picked):
-            filler = run_step(report, "차트 종목 카드", stock_move_candidate, target, picked)
-            picked = with_stock_card(picked, filler, MAX_CARDS)
+        caps = load_caps(target)
+        if not any(is_big(c, caps) for c in [*picked, *others]):
+            filler = run_step(report, "차트 종목 카드", stock_move_candidate, target, [*picked, *others])
+            picked = with_stock_card(picked, filler, MAX_CARDS - len(others), caps, others)
+        picked = [*picked, *others]
         print(f"  고른 자료 {len(picked)}건: " + ", ".join(c.extra["source"]["title"][:20] for c in picked))
         report.card_ids = (run_step(report, "출제", compose_selected, picked, card_date) or []) if picked else []
         report.card_ids += run_step(report, "차트 카드 표시", ensure_chart_card, picked, target, card_date) or []
         if report.card_ids:
             run_step(report, "토론", debate_cards, report.card_ids)
             run_step(report, "개념 지도 새 용어 요청", request_new_concepts, report.card_ids)
+            run_step(report, "개념 퀴즈 은행 채우기", fill_quiz_bank, report.card_ids)
     if llm:  # --no-llm 이면 문장 없는 카드 ③으로 덮어쓰지 않게 건너뛴다
         run_step(report, "탭2 지금은", refresh_now_views, card_date)
     write_log(report)

@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react'
 import { useSummary } from '@/api/mypage'
 import { BackButton, CloseLink } from '@/pages/tab1/CloseLink'
 
@@ -10,6 +11,8 @@ interface LessonTopProps {
   /** 닫기를 누르면 갈 곳과 그 설명. 기본은 뉴스 홈 */
   closeTo?: string
   closeLabel?: string
+  /** 줄 맨 오른쪽에 붙일 버튼 (카드뉴스의 안내 버튼) */
+  extra?: ReactNode
 }
 
 /**
@@ -23,6 +26,7 @@ export const LessonTop = ({
   backLabel = '뒤로',
   closeTo,
   closeLabel,
+  extra,
 }: LessonTopProps) => {
   const streak = useSummary().data?.streakDays
   const value = Math.round(Math.min(Math.max(progress, 0), 100))
@@ -55,6 +59,7 @@ export const LessonTop = ({
           {streak}
         </span>
       )}
+      {extra}
     </div>
   )
 }

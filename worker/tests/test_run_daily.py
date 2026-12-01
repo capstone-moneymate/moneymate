@@ -49,6 +49,9 @@ def fake_pipeline(monkeypatch, tmp_path, *, etf_code=0, picked_titles=("A", "B")
     # 차트 종목 카드 단계가 실제 DB 를 부르지 않게 (이 가짜 자료에는 종목이 없다)
     monkeypatch.setattr(rd, "stock_move_candidate", lambda t, p: calls.append("stock_move") or None)
     monkeypatch.setattr(rd, "ensure_chart_card", lambda p, t, d: [])
+    # 분석 자료 연결 카드·시가총액 하한 단계도 실제 DB·KRX 를 부르지 않게
+    monkeypatch.setattr(rd, "etf_move_candidate", lambda t, p: calls.append("etf_move") or None)
+    monkeypatch.setattr(rd, "load_caps", lambda t: None)
     return calls
 
 

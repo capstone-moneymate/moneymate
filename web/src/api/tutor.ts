@@ -47,6 +47,36 @@ const answerTutor = async ({
   return data
 }
 
+/**
+ * 미리 시작해 둔 세션 (카드뉴스 화면이 연다). 카드뉴스를 읽는 동안 튜터가 첫 문제를 고르게 해서
+ * 개념 단계에 들어섰을 때 기다리지 않게 한다. 튜터가 보는 지식 상태는 카드뉴스를 읽는 동안 바뀌지 않아서 고르는 문제는 같다.
+ * 한 번 쓰면 지운다(개념 단계가 가져간다). 카드뉴스를 다시 열어도 PREFETCH_TTL_MS 안이면 새로 시작하지 않는다 (모델 비용).
+ */
+const PREFETCH_TTL_MS = 30 * 60_000
+const prefetched = new Map<string, { at: number; promise: Promise<TutorState> }>()
+const prefetchKey = (cardId: string) => `${getUserId()}:${cardId}`
+
+export const prefetchTutor = (cardId: string): void => {
+  const key = prefetchKey(cardId)
+  const hit = prefetched.get(key)
+  if (hit && Date.now() - hit.at < PREFETCH_TTL_MS) return
+  const promise = startTutor(cardId)
+  // 실패한 것은 남겨 두지 않는다 (개념 단계가 새로 시작한다). catch 를 붙여 처리 안 된 오류 경고도 막는다
+  promise.catch(() => {
+    if (prefetched.get(key)?.promise === promise) prefetched.delete(key)
+  })
+  prefetched.set(key, { at: Date.now(), promise })
+}
+
+/** 미리 시작해 둔 세션이 있으면 가져가고(지운다), 없거나 그게 실패했으면 지금 시작한다 */
+const takeOrStartTutor = (cardId: string): Promise<TutorState> => {
+  const key = prefetchKey(cardId)
+  const hit = prefetched.get(key)
+  prefetched.delete(key)
+  if (!hit || Date.now() - hit.at >= PREFETCH_TTL_MS) return startTutor(cardId)
+  return hit.promise.catch(() => startTutor(cardId))
+}
+
 /** 세션의 지금 상태 (이벤트 전부). 화면이 필요할 때만 직접 부른다 */
 export const fetchTutor = async (sessionId: string): Promise<TutorState> => {
   if (USE_MOCK) return mockTutorGet(sessionId)
@@ -59,11 +89,12 @@ export const fetchTutor = async (sessionId: string): Promise<TutorState> => {
 /**
  * 카드의 개념 단계 세션을 연다. 다시 부르면 세션을 또 만들고 모델 비용이 들어서
  * 저절로 다시 부르지 않고(retry·포커스 갱신 끔), 화면을 떠나면 버린다(gcTime 0).
+ * 카드뉴스 화면이 미리 시작해 둔 세션(prefetchTutor)이 있으면 그것을 이어받는다.
  */
 export const useTutorStart = (cardId: string) => {
   return useQuery({
     queryKey: ['tutor', 'start', cardId],
-    queryFn: () => startTutor(cardId),
+    queryFn: () => takeOrStartTutor(cardId),
     staleTime: Infinity,
     gcTime: 0,
     retry: false,

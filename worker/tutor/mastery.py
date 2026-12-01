@@ -4,6 +4,7 @@
 
 DbMastery (실제): 사람2의 BKT(learner/state.py)로 알 확률을 고치고, 튜터 답을 concept_answers 에 남긴다.
     source='tutor', card_id, attempt_no. 사람2의 확신 점검과 고스트("개념 단계 N문제 필요")가 이 기록을 읽는다.
+    문제 은행(tutor/bank.py)에서 꺼낸 문제면 bank_quiz_id 도 남긴다 (quiz.extra["bank_id"], 013).
     시도 번호: 개념 단계는 카드의 첫 답 단계보다 먼저 푼다. 다시 풀 때 그 시점의 user_answers 최대 번호는 아직 지난
     시도라서, 개념 단계 답은 "그 사용자·카드의 최대 번호 + 1"(기록 없으면 1)을 써야 이어서 풀 본 문제와 같은 시도로 묶인다
     (사람2와 맞춘 규칙, #216). 세션에서 처음 답할 때 한 번 정하고 그 세션의 답은 모두 같은 번호다.
@@ -84,11 +85,12 @@ class DbMastery:
         (node_id,) = self.conn.execute("SELECT id FROM concept_nodes WHERE label = %s", (quiz.concept,)).fetchone()
         self.conn.execute(
             """INSERT INTO concept_answers (user_id, node_id, source, card_id, attempt_no, quiz_kind, guess_p, quiz,
-                                            answer, is_correct, confidence, response_ms, answer_changes)
-               VALUES (%s::uuid, %s, %s, %s, %s, %s, %s, %s::jsonb, %s::jsonb, %s, %s, %s, %s)""",
+                                            answer, is_correct, confidence, response_ms, answer_changes, bank_quiz_id)
+               VALUES (%s::uuid, %s, %s, %s, %s, %s, %s, %s::jsonb, %s::jsonb, %s, %s, %s, %s, %s)""",
             (user_id, node_id, self.SOURCE, self.card_id, attempt, quiz.kind, quiz.guess_p,
              json.dumps(quiz.content, ensure_ascii=False), json.dumps(response, ensure_ascii=False), correct,
-             normalize_confidence(confidence), response_ms, answer_changes),
+             normalize_confidence(confidence), response_ms, answer_changes,
+             quiz.extra.get("bank_id")),   # 문제 은행에서 꺼낸 문제면 그 id (013). 다음에 "안 푼 문제"를 고를 때 쓴다
         )
         if self.commit:
             self.conn.commit()

@@ -10,6 +10,7 @@ import {
   createChart,
 } from 'lightweight-charts'
 import type { IChartApi, ISeriesApi, Time } from 'lightweight-charts'
+import { loadPick } from '@/lib/updownPick'
 import { UpDownQuiz } from '@/pages/tab1/UpDownQuiz'
 import type { Candle, StockChart, StockChartNote } from '@/types/news'
 
@@ -44,17 +45,24 @@ interface Layout {
  * 탭1 홈 종목 차트 카드: 최근 20거래일 일봉 + 어제 종가 점선 + 5일선.
  * - 지난 카드뉴스가 있던 날 위에 파란 ○ (누르면 그 카드뉴스로)
  * - 꾹 누르면 그날 등락률과 이유 말풍선, 누른 채로 밀면 날짜가 바뀐다
- * - 오른쪽 끝 '오늘' 칸을 누르면 오늘의 카드뉴스로
+ * - 오른쪽 끝 빈 칸(O/X 퀴즈가 묻는 날)을 누르면 오늘의 카드뉴스로
+ * - 아래 O/X 퀴즈는 오늘 종가가 있으면 오늘을, 없으면 가장 최근 거래일을 묻는다. 묻는 날의 가격은 고르기 전까지 가린다
  * 숫자(등락률·5일선)는 코드가 계산하고, 이유 문장만 데이터(notes)에서 가져온다.
  */
-export const StockChartCard = ({ chart }: StockChartCardProps) => {
+export const StockChartCard = ({ chart: source }: StockChartCardProps) => {
+  // O/X 퀴즈가 묻는 날에 맞춘 차트. 오늘 종가가 없으면 가장 최근 거래일을 묻고, 그날 봉은 빈 칸으로 가린다
+  const chart = useMemo(() => quizChart(source), [source])
+  const isToday = chart.today === source.today
+  // 퀴즈 답을 고르기 전에는 묻는 날의 가격을 보여 주지 않는다 (정답이 보이지 않게)
+  const [revealed, setRevealed] = useState(() => loadPick(chart.ticker, chart.today) !== null)
   const candles = chart.candles
   const shown = candles.slice(-VISIBLE_DAYS)
   const last = candles[candles.length - 1]
   const prev = candles[candles.length - 2]
-  // 장 마감 뒤(todayClose 있음)에는 오늘 종가와 어제 대비 등락률, 그 전에는 어제 종가와 그 전날 대비
-  const price = chart.todayClose ?? last?.close
-  const base = chart.todayClose != null ? last : prev
+  // 답을 고른 뒤에는 묻는 날 종가와 전날 대비 등락률, 그 전에는 전날 종가와 그 전날 대비
+  const quizClose = revealed ? chart.todayClose : null
+  const price = quizClose ?? last?.close
+  const base = quizClose != null ? last : prev
   const chg = price != null && base ? price / base.close - 1 : null
 
   return (
@@ -62,8 +70,13 @@ export const StockChartCard = ({ chart }: StockChartCardProps) => {
       <div className="flex items-start justify-between gap-2">
         <div className="flex min-w-0 flex-wrap items-center gap-2">
           <span className="mm-chip">TOP 1 종목</span>
-          <b className="font-display text-xl leading-none font-normal">{chart.ticker}</b>
-          <span className="text-sub truncate text-[13.5px] font-semibold">{chart.name}</span>
+          {/* 국내 종목은 코드가 숫자(036460)라 이름을 크게, 해외 종목은 티커(NVDA)를 크게 */}
+          <b className="font-display text-xl leading-none font-normal">
+            {chart.market === 'KR' ? chart.name : chart.ticker}
+          </b>
+          <span className="text-sub truncate text-[13.5px] font-semibold">
+            {chart.market === 'KR' ? chart.ticker : chart.name}
+          </span>
         </div>
         {price != null && (
           <div className="shrink-0 text-right">
@@ -79,7 +92,7 @@ export const StockChartCard = ({ chart }: StockChartCardProps) => {
         <span>최근 {shown.length}거래일</span>
         <span className="flex items-center gap-1">
           <span aria-hidden className="border-faint w-3.5 border-t-2 border-dashed" />
-          어제 종가
+          {isToday ? '어제 종가' : '전날 종가'}
         </span>
         <span className="flex items-center gap-1">
           <span aria-hidden className="h-[2.5px] w-3.5 rounded" style={{ background: MA5 }} />
@@ -87,7 +100,7 @@ export const StockChartCard = ({ chart }: StockChartCardProps) => {
         </span>
       </p>
 
-      <CandleChart chart={chart} />
+      <CandleChart chart={chart} slotLabel={isToday ? '오늘' : shortDate(chart.today)} />
 
       <p className="text-faint mt-1.5 flex items-center gap-1 text-xs font-semibold">
         꾹 눌러 밀면 날짜별 이유 ·
@@ -99,12 +112,35 @@ export const StockChartCard = ({ chart }: StockChartCardProps) => {
         지난 카드뉴스
       </p>
 
-      <UpDownQuiz key={`${chart.ticker}:${chart.today}`} chart={chart} />
+      <UpDownQuiz
+        key={`${chart.ticker}:${chart.today}`}
+        chart={chart}
+        isToday={isToday}
+        onPick={() => setRevealed(true)}
+      />
     </section>
   )
 }
 
-const CandleChart = ({ chart }: StockChartCardProps) => {
+/**
+ * 퀴즈가 묻는 날에 맞춘 차트를 만든다.
+ * - 오늘 종가가 있으면 그대로: 오늘을 묻는다
+ * - 없으면(장 마감 전, 주말·휴장일) 가장 최근 거래일을 묻는다: 그날을 today·todayClose 로 옮기고 봉 목록에서 뺀다
+ * 봉이 두 개 미만이면 비교할 전날이 없어 그대로 둔다 (퀴즈를 내지 않는다)
+ */
+const quizChart = (chart: StockChart): StockChart => {
+  const last = chart.candles[chart.candles.length - 1]
+  if (chart.todayClose !== null || !last || chart.candles.length < 2) return chart
+  return { ...chart, today: last.date, todayClose: last.close, candles: chart.candles.slice(0, -1) }
+}
+
+interface CandleChartProps {
+  chart: StockChart
+  /** 오른쪽 끝 빈 칸 아래 글자: '오늘' 또는 퀴즈가 묻는 날짜 */
+  slotLabel: string
+}
+
+const CandleChart = ({ chart, slotLabel }: CandleChartProps) => {
   const navigate = useNavigate()
   const containerRef = useRef<HTMLDivElement>(null)
   const overlayRef = useRef<HTMLDivElement>(null)
@@ -407,7 +443,7 @@ const CandleChart = ({ chart }: StockChartCardProps) => {
             className="text-ink pointer-events-none absolute -translate-x-1/2 text-[11px] font-extrabold"
             style={{ left: layout.xs[layout.xs.length - 1], top: CHART_HEIGHT + 4 }}
           >
-            오늘
+            {slotLabel}
           </span>
         </>
       )}

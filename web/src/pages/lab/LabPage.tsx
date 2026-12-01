@@ -1,31 +1,34 @@
 import { useState } from 'react'
 import { Link } from 'react-router'
 import { Mate } from '@/components/Mate'
-import { LAB_CATS, LAB_RECS, LAB_TOPICS } from '@/pages/lab/labData'
-import { labStatus, loadLab } from '@/pages/lab/labProgress'
+import { LAB_GROUPS, LAB_TOPICS } from '@/pages/lab/labData'
+import type { LabTopic } from '@/pages/lab/labData'
+import { labStatus, loadLab, useLabSync } from '@/pages/lab/labProgress'
+import type { LabProgress } from '@/pages/lab/labProgress'
 
 /**
- * 분석 자료 탭 홈 (UI 시안 app.html 의 "분석 자료").
- * 위: 제목 · 검색 · 자료 종류 칩. 가운데: 오늘의 기초 퀴즈 배너(아직 안 푼 첫 자료).
- * 아래: 분석 자료 기초(가로로 넘기는 카드 6개) · 큰손 기록으로 풀어보기(학습용 예시 3문제).
- * 내용은 화면에 들어 있는 고정 내용이고(labData), 진행 기록은 이 기기에만 남는다(labProgress).
+ * 분석 자료 탭 홈. 자료 종류 10가지를 다섯 묶음(기관 · 회사 · 시장 · 전문가 · 나라 경제)으로 보여 준다.
+ * 위: 제목 · 검색 · 묶음 칩. 가운데: 이어서 풀 자료 배너(아직 안 푼 첫 자료). 아래: 묶음별 자료 목록.
+ * 내용은 화면에 들어 있는 고정 내용이고(labData), 진행 기록은 서버와 이 기기에 남는다(labProgress).
  */
 export const LabPage = () => {
-  const [progress] = useState(loadLab)
-  const [cat, setCat] = useState('전체')
+  const [local] = useState(loadLab)
+  const progress = useLabSync(local) // 서버 기록을 합친다 (다른 기기에서 푼 것도 보인다)
+  const [group, setGroup] = useState<string>('전체')
   const [searching, setSearching] = useState(false)
   const [query, setQuery] = useState('')
 
   const q = query.trim().toLowerCase()
-  const show = (itemCat: string, text: string) =>
-    (cat === '전체' || itemCat === cat) && (!q || text.toLowerCase().includes(q))
-  const topics = LAB_TOPICS.filter((x) => show(x.cat, `${x.name} ${x.badge} ${x.sub}`))
-  const recs = LAB_RECS.filter((x) => show(x.cat, `${x.title} ${x.kick}`))
+  const shown = LAB_TOPICS.filter(
+    (x) =>
+      (group === '전체' || x.group === group) &&
+      (!q || `${x.name} ${x.badge} ${x.sub}`.toLowerCase().includes(q)),
+  )
   const doneCount = LAB_TOPICS.filter((x) => labStatus(progress, x.id) === 'done').length
   const next = LAB_TOPICS.find((x) => labStatus(progress, x.id) !== 'done')
 
   return (
-    <div className="pb-4">
+    <div className="pb-5">
       <header className="px-5 pt-[calc(12px+env(safe-area-inset-top))]">
         <div className="flex items-center gap-2">
           <h1 className="flex-1 text-[22px] font-extrabold tracking-[-0.02em]">분석 자료</h1>
@@ -68,14 +71,14 @@ export const LabPage = () => {
             />
           </label>
         )}
-        <div className="mm-cats" role="tablist" aria-label="자료 종류">
-          {LAB_CATS.map((c) => (
+        <div className="mm-cats" role="tablist" aria-label="자료 묶음">
+          {['전체', ...LAB_GROUPS.map((g) => g.id)].map((c) => (
             <button
               key={c}
               type="button"
               role="tab"
-              aria-selected={c === cat}
-              onClick={() => setCat(c)}
+              aria-selected={c === group}
+              onClick={() => setGroup(c)}
             >
               {c}
             </button>
@@ -88,7 +91,9 @@ export const LabPage = () => {
           <Mate mood={next ? 'think' : 'happy'} />
           <div>
             <small>
-              {next ? '오늘의 기초 퀴즈 · 3분' : `기초 자료 ${LAB_TOPICS.length}개 완료`}
+              {next
+                ? `자료 ${LAB_TOPICS.length}개 중 ${doneCount}개 완료`
+                : `자료 ${LAB_TOPICS.length}개 완료`}
             </small>
             <strong>{next ? `${next.name}란 무엇일까요?` : '처음부터 다시 풀어볼까요?'}</strong>
             <Link to={`/lab/topic/${(next ?? LAB_TOPICS[0]).id}`} className="mm-btn butter">
@@ -97,62 +102,79 @@ export const LabPage = () => {
           </div>
         </section>
 
-        <div className="mm-h-sec mt-4 mb-2">
-          <h2>분석 자료 기초</h2>
-          <small>
-            {doneCount} / {LAB_TOPICS.length} 완료
-          </small>
-        </div>
+        {shown.length === 0 && <p className="mm-none">맞는 자료가 없어요.</p>}
+        {LAB_GROUPS.map((g) => {
+          const topics = shown.filter((x) => x.group === g.id)
+          if (topics.length === 0) return null
+          return (
+            <section key={g.id}>
+              <div className="mm-h-sec mt-4 mb-2">
+                <h2>{g.title}</h2>
+                <small>{topics.length}개</small>
+              </div>
+              <ul className="mm-plist">
+                {topics.map((x) => (
+                  <li key={x.id}>
+                    <TopicRow topic={x} progress={progress} />
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )
+        })}
       </div>
-      {topics.length > 0 ? (
-        <div className="mm-slider">
-          {topics.map((x) => {
-            const st = labStatus(progress, x.id)
-            return (
-              <Link key={x.id} to={`/lab/topic/${x.id}`} className="mm-box mm-tcard">
-                <span className="bdg" style={{ background: x.color }}>
-                  {x.badge}
-                </span>
-                <b>{x.name}</b>
-                <span className="sub">{x.sub}</span>
-                <span
-                  className={`mm-chip ${st === 'done' ? 'gray' : st === 'started' ? 'solid' : 'line text-sub'}`}
-                >
-                  {st === 'done' ? '완료' : st === 'started' ? '이어 풀기' : '시작 전'}
-                </span>
-              </Link>
-            )
-          })}
-        </div>
-      ) : (
-        <p className="mm-none">맞는 기초 자료가 없어요.</p>
-      )}
-
-      {recs.length > 0 && (
-        <>
-          <div className="mm-h-sec mt-4 mb-2 px-5">
-            <h2>큰손 기록으로 풀어보기</h2>
-            <small>학습용 예시</small>
-          </div>
-          <div className="mm-slider">
-            {recs.map((x) => {
-              const done = labStatus(progress, x.id) === 'done'
-              return (
-                <Link key={x.id} to={`/lab/rec/${x.id}`} className="mm-box mm-rcard">
-                  <small>{x.kick}</small>
-                  <b>{x.title}</b>
-                  <span className={`mm-chip ${done ? 'gray' : 'butter'}`}>
-                    {done ? '완료' : x.type}
-                  </span>
-                </Link>
-              )
-            })}
-          </div>
-          <p className="text-faint mt-2 px-5 text-center text-[11.5px] font-semibold">
-            문제 속 종목·인물·숫자는 읽는 법을 익히기 위한 예시예요.
-          </p>
-        </>
-      )}
     </div>
+  )
+}
+
+/**
+ * 자료 한 줄: 배지 · 이름과 한 줄 설명 · 상태.
+ * 상태는 다 풀었으면 맞힌 수 "2/3"과 막대 세 칸, 푸는 중이면 파란 테두리와 "이어 풀기 ›", 시작 전이면 화살표만.
+ */
+const TopicRow = ({ topic, progress }: { topic: LabTopic; progress: LabProgress }) => {
+  const st = labStatus(progress, topic.id)
+  const total = topic.quizzes.length
+  const right = progress[topic.id]?.right ?? 0
+  return (
+    <Link
+      to={`/lab/topic/${topic.id}`}
+      className={`mm-box ${st === 'started' ? 'border-blue' : ''}`}
+    >
+      <span className="mm-bdg" style={{ background: topic.color }}>
+        {topic.badge}
+      </span>
+      <span className="min-w-0 flex-1">
+        <b className="block text-[15.5px] leading-tight font-extrabold">{topic.name}</b>
+        <span className="text-sub block truncate text-[12.5px] font-semibold">{topic.sub}</span>
+      </span>
+      {st === 'done' ? (
+        <span
+          className="grid shrink-0 justify-items-end gap-1"
+          aria-label={`${total}문제 중 ${right}개 맞힘`}
+        >
+          <span
+            className="font-display text-ok-ink text-[19px] leading-none tabular-nums"
+            aria-hidden
+          >
+            {right}
+            <small className="text-faint ml-px font-sans text-xs font-extrabold">/{total}</small>
+          </span>
+          <span className="flex gap-[3px]" aria-hidden>
+            {Array.from({ length: total }, (_, i) => (
+              <i
+                key={i}
+                className={`h-[5px] w-[11px] rounded-full ${i < right ? 'bg-ok' : 'bg-line'}`}
+              />
+            ))}
+          </span>
+        </span>
+      ) : st === 'started' ? (
+        <span className="text-blue-ink shrink-0 text-[13px] font-extrabold">이어 풀기 ›</span>
+      ) : (
+        <span className="shrink-0 text-xl leading-none font-extrabold text-[#c6ceda]" aria-hidden>
+          ›
+        </span>
+      )}
+    </Link>
   )
 }
