@@ -25,6 +25,28 @@ const FACE_BORDER = 7
 /** 앞면에서 제목과 핵심 숫자 사이 최소 간격, 카드 아래 여백 (.mm-face-key 의 margin 과 같아야 한다) */
 const KEY_GAP = 18
 const FACE_PAD_BOTTOM = 22
+/** 카드 맨 위 "카드를 눌러 설명 보기" 안내 띠 높이 (.mm-face-strip 의 height 와 같아야 한다) */
+const STRIP = 48
+
+/** 안내 띠의 돌리기 화살표. flip 이면 좌우를 뒤집어 반대로 도는 모양이 된다 */
+const TurnIcon = ({ flip = false }: { flip?: boolean }) => (
+  <svg
+    width="18"
+    height="18"
+    viewBox="0 0 24 24"
+    aria-hidden
+    style={flip ? { transform: 'scaleX(-1)' } : undefined}
+  >
+    <path
+      d="M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2.6"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    />
+  </svg>
+)
 
 /** 요소의 높이를 따라간다. 화면 크기나 내용이 바뀌면 다시 잰다 */
 const useHeight = () => {
@@ -42,6 +64,7 @@ const useHeight = () => {
 /**
  * 카드뉴스: 2~3장을 한 장씩 넘긴 뒤 단계형 학습으로 들어간다 (서비스흐름 2.1).
  * 한 장은 뒤집는 카드다. 앞면은 핵심 한 문장과 숫자 하나, 누르면 뒤집혀 뒷면에 설명과 숫자 목록이 나온다.
+ * 카드 맨 위 띠가 "카드를 눌러 설명 보기"라고 알려 주고, 아직 뒤집어 보지 않은 장은 카드가 가끔 살짝 넘겨진다.
  * 카드는 기본 높이로 고정이고, 뒷면 설명이 그보다 길면 그만큼 카드가 커진다. 자리가 모자라면 메이트 칸이 접히고, 그래도 모자라면 카드 안에서 스크롤한다.
  * 위 진행 막대는 카드뉴스 장과 학습 단계를 합쳐 지금 어디인지 보여 준다 (학습 화면과 이어진다).
  * ?review=날짜(탭3 풀었던 내용 보기)면 학습 화면에도 그대로 넘겨 그날 낸 답을 보여 준다
@@ -52,6 +75,8 @@ export const CardNewsPage = () => {
   const { data: card, isPending, isError } = useCard(cardId)
   const [index, setIndex] = useState(0)
   const [flipped, setFlipped] = useState(false)
+  // 한 번이라도 뒤집어 본 장. 여기 없는 장은 카드가 살짝 넘겨지는 움직임으로 뒤집을 수 있다고 알려 준다
+  const [seen, setSeen] = useState<number[]>([])
   const [infoOpen, setInfoOpen] = useState(false)
   const [areaRef, areaHeight] = useHeight()
   const [backRef, backHeight] = useHeight()
@@ -94,11 +119,11 @@ export const CardNewsPage = () => {
   )
   // 앞면(제목 + 핵심 숫자)이 다 들어가는 높이. 작은 화면에서 제목이 길면 기본 높이보다 커진다
   const frontNeeds =
-    frontHeight + (keyFact ? KEY_GAP + keyHeight : 0) + FACE_PAD_BOTTOM + FACE_BORDER
+    frontHeight + (keyFact ? KEY_GAP + keyHeight : 0) + FACE_PAD_BOTTOM + STRIP + FACE_BORDER
   const baseCard = Math.min(Math.max(roomyCard, frontNeeds), room - STAGE_FOLDED)
   // 카드 높이: 앞면은 기본 높이, 뒷면은 설명이 다 보일 만큼만 늘린다 (메이트 칸이 가장 작게 접힌 높이까지)
   const cardHeight = flipped
-    ? Math.min(Math.max(baseCard, backHeight + FACE_BORDER), room - STAGE_FOLDED)
+    ? Math.min(Math.max(baseCard, backHeight + STRIP + FACE_BORDER), room - STAGE_FOLDED)
     : baseCard
   const stage = Math.min(baseStage, room - cardHeight)
   const frontMood = MOODS[index % MOODS.length]
@@ -108,6 +133,13 @@ export const CardNewsPage = () => {
     setIndex(next)
     setFlipped(false)
   }
+  const flip = () => {
+    setFlipped(!flipped)
+    if (!seen.includes(index)) setSeen([...seen, index])
+  }
+  const flipClass = ['mm-flip-in', flipped && 'on', !seen.includes(index) && 'nudge']
+    .filter(Boolean)
+    .join(' ')
 
   return (
     <div className="relative flex h-full flex-col">
@@ -151,21 +183,24 @@ export const CardNewsPage = () => {
           style={areaHeight ? { height: cardHeight } : undefined}
         >
           <div
-            className={flipped ? 'mm-flip-in on' : 'mm-flip-in'}
+            className={flipClass}
             role="button"
             tabIndex={0}
             aria-pressed={flipped}
             aria-label={flipped ? '카드 앞면 보기' : '카드 뒤집어 설명 보기'}
-            onClick={() => setFlipped(!flipped)}
+            onClick={flip}
             onKeyDown={(event) => {
               if (event.key !== 'Enter' && event.key !== ' ') return
               event.preventDefault()
-              setFlipped(!flipped)
+              flip()
             }}
           >
             <div className="mm-face front" aria-hidden={flipped}>
+              <span className="mm-face-strip">
+                <TurnIcon />
+                카드를 눌러 설명 보기
+              </span>
               <div className="mm-face-top" ref={frontRef}>
-                <span className="mm-face-turn">↻ 설명</span>
                 <p className="mm-face-label">{slide.label}</p>
                 <h2>{slide.heading}</h2>
               </div>
@@ -178,9 +213,12 @@ export const CardNewsPage = () => {
             </div>
 
             <div className="mm-face back" aria-hidden={!flipped}>
+              <span className="mm-face-strip">
+                <TurnIcon flip />
+                다시 눌러 앞면 보기
+              </span>
               <div className="mm-face-scroll">
                 <div className="mm-face-back" ref={backRef}>
-                  <span className="mm-face-turn">↺ 앞면</span>
                   <p className="mm-face-label">풀어서 보면</p>
                   <p className="mm-face-body">{slide.body}</p>
                   {backFacts.length > 0 && (
