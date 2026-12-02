@@ -332,6 +332,32 @@ def test_wrong_explanation_fails_check(monkeypatch):
     assert len(problems) == 1 and "해설" in problems[0]
 
 
+def test_answer_in_case_finds_verdict_sentences():
+    # 2026-12-02 배포 화면의 사례 (#324): 결론으로 끝나거나 바구니 이름이 들어 있으면 답이 보인다
+    baskets = ["발행주식 총수에 해당함", "발행주식 총수에 해당 안 함"]
+    bad = ["E회사가 회사 내부에 보관 중인 자기주식까지 포함하여 세어 본 주식 수 전체는 발행주식 총수에 해당한다.",
+           "D회사 주식을 오늘 사고판 투자자 수는 D회사가 발행한 주식 전체 수를 나타낸다.",
+           "C회사가 금고주로 보유 중인 자기주식은 빼고, 그 나머지만 총수로 본다.",
+           "B회사가 발행한 보통주와 우선주를 합한 수는 발행주식 총수에 들어간다",
+           "F회사 직원이 가진 우리사주는 발행주식 총수에 해당하는지 따져 본다"]   # 바구니 이름 '발행주식총수에해당'
+    for case in bad:
+        assert qz.answer_in_case({"baskets": baskets, "cases": ["A회사가 자사주를 소각했다", case]}) == case
+    ok = ["A회사가 사들여 금고에 보관 중인 자기주식 50만 주", "B회사가 발행한 보통주 1,000만 주와 우선주 200만 주",
+          "오늘 하루 D회사 주식을 사고판 투자자 수", "자사주를 매입한 뒤 모두 소각했다."]
+    assert qz.answer_in_case({"baskets": baskets, "cases": ok}) is None
+    # 짧은 바구니 이름(3글자 미만)은 보지 않는다: '해당' 이 상황 문장에 우연히 들어가도 괜찮다
+    assert qz.answer_in_case({"baskets": ["해당", "아님"], "cases": ["해당 기간에 주식을 사들였다"]}) is None
+
+
+def test_case_quiz_with_answer_in_case_is_rejected():
+    cls = {"baskets": ["주식 수가 줄어든다", "주식 수가 그대로다"], "explanation": "e",
+           "cases": [{"text": t, "basket": b} for t, b in [("사들인 자사주를 소각했다", 0),
+                                                           ("자사주를 금고에 보관하니 주식 수가 그대로다", 1),
+                                                           ("현금 배당을 했다", 1)]]}
+    with pytest.raises(qz.QuizError, match="결론"):
+        qz.to_quiz("사례 분류", "자사주 소각", cls)
+
+
 def test_fit_cases_trims_old_four_case_quiz_keeping_both_baskets():
     # 은행에 쌓인 사례 4개 문제 (#323). 손계산: 바구니 0 이 하나뿐(가)이면 가는 빠지지 않는다
     old = qz.Quiz("사례 분류", "c", {"baskets": ["예", "아니오"], "cases": ["가", "나", "다", "라"]}, [0, 1, 1, 1], "", 1 / 16)

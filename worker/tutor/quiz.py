@@ -119,7 +119,7 @@ HOW = {
            "포함 관계를 바꾸기). 정의를 그대로 옮긴 문장만 쓰지 말고, 쓰임이나 다른 개념과의 차이를 묻는 문장도 쓴다.",
     "칩 빈칸": f"개념이 쓰이는 짧은 문장에 빈칸 {BLANK} 를 2개 두고, 칩 4개 중 빈칸에 들어갈 것을 순서대로 고르게 한다. answers 는 빈칸 순서대로 들어갈 칩의 글자 그대로 (번호가 아니다).",
     "짝 맞추기": "<terms> 의 용어마다 짧은 뜻을 같은 순서로 하나씩 쓴다. 화면이 뜻을 섞어서 보여 준다.",
-    "사례 분류": "바구니 2개(예: 이 개념에 해당 / 해당 안 함)와 짧은 사례 3개(사례마다 한 문장, 40자 안팎. 모바일 한 화면에 들어가게). basket 은 사례가 들어갈 바구니 번호. 두 바구니 모두 한 번 이상 쓴다.",
+    "사례 분류": "바구니 2개(예: 이 개념에 해당 / 해당 안 함)와 짧은 사례 3개(사례마다 한 문장, 40자 안팎. 모바일 한 화면에 들어가게). 사례는 상황만 쓴다: 바구니 이름이나 '해당한다·아니다·~로 본다' 같은 결론을 사례 문장에 쓰지 않는다 (예: 'C회사가 사들여 금고에 보관 중인 자기주식 50만 주'). basket 은 사례가 들어갈 바구니 번호. 두 바구니 모두 한 번 이상 쓴다.",
 }
 
 
@@ -173,6 +173,26 @@ def problem_text(kind: str, content: dict) -> str:
 def stem_key(text: str) -> str:
     """띄어쓰기·문장부호·따옴표를 지운 글자 (같은 문제를 찾는 열쇠)."""
     return re.sub(r"[\W_]+", "", text or "")
+
+
+# 사례 분류 사례가 판단으로 끝나면 답이 보인다 (#324). 예: "…는 발행주식 총수에 해당한다."
+# 상황 문장("…를 소각했다", "…를 금고에 보관 중이다")은 걸리지 않게 판단 말만 모은다
+_VERDICT_END = re.compile(
+    r"(해당(한다|된다|하지않는다|되지않는다|안된다|하는것이다)|속(한다|하지않는다)|포함(된다|되지않는다)"
+    r"|(으로|로)(본다|봐야한다|볼수있다)|에(들어간다|들어가지않는다|서빠진다)|나타낸다|아니다)$")
+# 바구니 이름 끝의 판단 말 (해당함 → 해당)
+_BASKET_TAIL = re.compile(r"(함|됨|임|한다|된다|이다)$")
+
+
+def answer_in_case(content: dict) -> str | None:
+    """사례 분류에서 답이 보이는 사례: 판단으로 끝나거나 바구니 이름(끝 판단 말을 뗀 3글자 이상)이 들어 있다.
+    걸린 첫 사례 글, 없으면 None (#324)."""
+    names = [n for n in (_BASKET_TAIL.sub("", stem_key(b)) for b in content.get("baskets") or []) if len(n) >= 3]
+    for case in content.get("cases") or []:
+        k = stem_key(case)
+        if _VERDICT_END.search(k) or any(n in k for n in names):
+            return case
+    return None
 
 
 # --- 모양 검사 → Quiz ---
@@ -231,6 +251,8 @@ def to_quiz(kind: str, concept: str, data: dict, pair: list[str] | None = None,
         if not all(0 <= b < 2 for b in used) or len(set(used)) != 2:
             raise QuizError(f"사례의 바구니 번호가 잘못됐거나 한쪽만 써요: {used}")
         content, key = {"baskets": baskets, "cases": [c["text"] for c in cases]}, used
+        if bad := answer_in_case(content):
+            raise QuizError(f"사례에 결론이 들어 있어요. 상황만 써요: {bad}")
     else:
         raise QuizError(f"모르는 퀴즈 종류: {kind}")
     return Quiz(kind, concept, content, key, expl, guess_probability(kind, content))

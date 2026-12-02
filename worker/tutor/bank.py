@@ -212,6 +212,8 @@ class BankQuizMaker:
         key = key_for(s, concept, kind)
         with self.connect() as conn:
             rows = unseen(conn, s.user, key)
+        if kind == "사례 분류":   # 예전에 쌓인, 사례에 결론이 들어 있는 문제는 내지 않는다 (#324)
+            rows = [r for r in rows if not qz.answer_in_case(r[1])]
         if rows:
             bank_id, content, answer_key, explanation, guess_p = self.rng.choice(rows)
             q = qz.Quiz(kind, concept, content, answer_key, explanation, guess_p)
