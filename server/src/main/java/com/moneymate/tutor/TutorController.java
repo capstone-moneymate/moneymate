@@ -8,6 +8,7 @@ import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.PositiveOrZero;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import org.slf4j.Logger;
@@ -57,7 +58,7 @@ public class TutorController {
     public TutorState answer(@PathVariable String sessionId, @Valid @RequestBody AnswerRequest request,
                              @SessionAttribute(name = AuthController.SESSION_USER_ID, required = false) String sessionUserId) {
         return client.answer(sessionId, guard.check(request.userId(), sessionUserId), request.answer(),
-                request.confidence(), request.responseMs(), request.answerChanges());
+                request.confidence(), request.responseMs(), request.answerChanges(), request.caseConfidence());
     }
 
     /** 지금 상태와 지금까지의 이벤트 전부 (화면을 새로 열었을 때) */
@@ -75,13 +76,15 @@ public class TutorController {
      * @param confidence    1 헷갈려요, 2 확실해요. 없으면 비움
      * @param responseMs    퀴즈가 화면에 뜬 순간부터 낼 때까지 (ms)
      * @param answerChanges 내기 전에 답을 바꾼 횟수
+     * @param caseConfidence 사례 분류만: 사례 순서대로 1 헷갈려요 / 2 확실해요 (#331). 없으면 비움
      */
     public record AnswerRequest(
             @NotNull UUID userId,
             @NotNull Object answer,
             @Min(1) @Max(2) Integer confidence,
             @PositiveOrZero Integer responseMs,
-            @PositiveOrZero Integer answerChanges) {
+            @PositiveOrZero Integer answerChanges,
+            List<@Min(1) @Max(2) Integer> caseConfidence) {
     }
 
     /** 채점 서버가 거절했다: 없는 카드·세션(404), 기다리는 퀴즈가 없음(409), 그 밖은 잘못된 요청(400) */

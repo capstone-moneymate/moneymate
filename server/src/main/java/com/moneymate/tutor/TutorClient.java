@@ -4,6 +4,7 @@ import com.fasterxml.jackson.annotation.JsonProperty;
 import com.moneymate.judgement.JudgeProperties;
 import com.moneymate.tutor.TutorDtos.TutorState;
 import java.time.Duration;
+import java.util.List;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.MediaType;
 import org.springframework.http.client.SimpleClientHttpRequestFactory;
@@ -48,11 +49,13 @@ public class TutorClient {
      *
      * @param answer 보기 고르기는 보기 번호(0부터), 칩 빈칸은 빈칸 순서대로 칩 번호, 짝 맞추기는 용어 순서대로 뜻 번호,
      *               사례 분류는 사례 순서대로 바구니 번호
+     * @param caseConfidence 사례 분류만: 사례 순서대로 1 헷갈려요 / 2 확실해요 (#331). 없으면 null
      * @throws RestClientException 없는(또는 남의) 세션이면 404, 기다리는 퀴즈가 없거나 앞의 답을 처리 중이면 409
      */
     public TutorState answer(String sessionId, String userId, Object answer, Integer confidence, Integer responseMs,
-                             Integer answerChanges) {
-        return post("/tutor/{id}/answer", new AnswerBody(userId, answer, confidence, responseMs, answerChanges), sessionId);
+                             Integer answerChanges, List<Integer> caseConfidence) {
+        return post("/tutor/{id}/answer",
+                new AnswerBody(userId, answer, confidence, responseMs, answerChanges, caseConfidence), sessionId);
     }
 
     /** 지금 상태와 지금까지의 이벤트 전부 (GET /tutor/{sessionId}). 화면을 새로 열었을 때 */
@@ -81,6 +84,7 @@ public class TutorClient {
             Object answer,
             Integer confidence,
             @JsonProperty("response_ms") Integer responseMs,
-            @JsonProperty("answer_changes") Integer answerChanges) {
+            @JsonProperty("answer_changes") Integer answerChanges,
+            @JsonProperty("case_confidence") List<Integer> caseConfidence) {
     }
 }

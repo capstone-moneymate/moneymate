@@ -407,10 +407,11 @@ def start(s: Session) -> Session:
 
 
 def answer(s: Session, response, confidence, response_ms: int | None = None,
-           answer_changes: int | None = None) -> Session:
+           answer_changes: int | None = None, case_confidence: list | None = None) -> Session:
     """퀴즈 답을 넣고 이어 간다 (= grade + resume). confidence: 확신해요 / 애매해요 (또는 2 / 1, 비워도 됨).
     알 확률 갱신과 답 기록(DbMastery 면 concept_answers)은 다음 모델 호출 전에 끝난다."""
-    grade(s, response, confidence, response_ms=response_ms, answer_changes=answer_changes)
+    grade(s, response, confidence, response_ms=response_ms, answer_changes=answer_changes,
+          case_confidence=case_confidence)
     return resume(s)
 
 
@@ -426,18 +427,30 @@ def resume(s: Session) -> Session:
 
 
 def grade(s: Session, response, confidence, response_ms: int | None = None,
-          answer_changes: int | None = None) -> Session:
-    """채점·알 확률 갱신·답 기록·graded 이벤트까지만 한다 (모델을 부르지 않는다). status 는 running 이 된다."""
+          answer_changes: int | None = None, case_confidence: list | None = None) -> Session:
+    """채점·알 확률 갱신·답 기록·graded 이벤트까지만 한다 (모델을 부르지 않는다). status 는 running 이 된다.
+    사례 분류는 사례마다 채점(parts)해 알 확률을 사례별 결과로 고치고, case_confidence(사례마다 1 헷갈려요 / 2 확실해요)가
+    있으면 묶어서 복습 일정용 확신으로 쓴다 (#331)."""
     if s.status != "waiting" or not s.pending:
         raise RuntimeError("기다리는 퀴즈가 없어요")
     tool_use_id, q = s.pending
     correct = qz.grade(q, response)
+    parts = qz.grade_parts(q, response)
+    if parts is not None and case_confidence:
+        combined = qz.combine_confidence(parts, list(case_confidence))
+        if combined is not None:
+            confidence = combined
     p = s.mastery.answer(s.user, q, response, correct, confidence, response_ms=response_ms,
-                         answer_changes=answer_changes)
+                         answer_changes=answer_changes, parts=parts)
     s.log[-1]["result"] = {"correct": correct, "confidence": confidence}
     # 채점 뒤에는 정답을 보여 줘도 된다 (화면이 어느 보기가 맞는지 표시). 퀴즈 이벤트에는 정답이 없다
-    s.events.append({"type": "graded", "concept": q.concept, "kind": q.kind, "correct": correct, "key": q.key,
-                     "explanation": q.explanation})
+    graded = {"type": "graded", "concept": q.concept, "kind": q.kind, "correct": correct, "key": q.key,
+              "explanation": q.explanation}
+    if parts is not None:   # 사례 분류: 사례마다 맞았는지와 이유 (예전 문제는 이유가 없어 notes 를 빼고 보낸다)
+        graded["parts"] = parts
+        if q.notes:
+            graded["notes"] = q.notes
+    s.events.append(graded)
     s.pending, s.status = None, "running"
     try:
         # 지금 상태(ready_concepts 와 같은 내용)를 같이 넘긴다. 없으면 튜터가 퀴즈 두 개마다 상태 확인을 따로 불러
@@ -448,7 +461,9 @@ def grade(s: Session, response, confidence, response_ms: int | None = None,
         # 세션이 멈춘다. 그래서 여기서 끝낸다 (#282 리뷰)
         _finish(s, f"stop:{type(e).__name__}")
         raise
-    s.messages.append({"role": "user", "content": [_result(tool_use_id, {
-        "concept": q.concept, "kind": q.kind, "correct": correct, "confidence": confidence,
-        "guess_p": round(q.guess_p, 3), "p_know_now": round(p, 2), "state": state})]})
+    result = {"concept": q.concept, "kind": q.kind, "correct": correct, "confidence": confidence,
+              "guess_p": round(q.guess_p, 3), "p_know_now": round(p, 2), "state": state}
+    if parts is not None:   # 사례 분류: 몇 개 맞혔는지 튜터도 안다 (#331)
+        result["cases_correct"] = f"{sum(parts)}/{len(parts)}"
+    s.messages.append({"role": "user", "content": [_result(tool_use_id, result)]})
     return s

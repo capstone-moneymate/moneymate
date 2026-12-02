@@ -45,11 +45,11 @@ class TutorControllerTest {
     @Test
     void startAnswerGetPassThroughForCheckedUser() {
         when(client.start(USER.toString(), 17L)).thenReturn(STATE);
-        when(client.answer("abc", USER.toString(), 0, 2, 3000, 0)).thenReturn(STATE);
+        when(client.answer("abc", USER.toString(), 0, 2, 3000, 0, null)).thenReturn(STATE);
         when(client.get("abc", USER.toString())).thenReturn(STATE);
 
         assertThat(controller.start(new TutorController.StartRequest(USER, 17L), null)).isSameAs(STATE);
-        assertThat(controller.answer("abc", new TutorController.AnswerRequest(USER, 0, 2, 3000, 0), null)).isSameAs(STATE);
+        assertThat(controller.answer("abc", new TutorController.AnswerRequest(USER, 0, 2, 3000, 0, null), null)).isSameAs(STATE);
         assertThat(controller.get("abc", USER, null)).isSameAs(STATE);
     }
 
