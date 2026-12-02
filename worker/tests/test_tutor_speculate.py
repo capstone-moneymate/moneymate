@@ -67,6 +67,16 @@ def new():
     return ag.Session("u1", CMAP, TARGETS, FakeMastery({"u1": {}}), card="자사주 소각 카드")
 
 
+class Conn:
+    """DB 를 읽지 않는 가짜 연결 (은행 테스트에서 unseen 을 바꿔 끼운다)."""
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *a):
+        return False
+
+
 def clean(log):
     return [{k: v for k, v in x.items() if k != "spec"} for x in log]
 
@@ -179,16 +189,8 @@ def test_bank_skips_the_quiz_being_answered(monkeypatch):
     """지금 풀고 있는 문제는 답이 기록되기 전이라 은행에서 "안 푼 문제"로 보인다. 가정 속에서 다시 꺼내면 안 된다."""
     content = {"question": "순이익이란?", "options": ["a", "b", "c"]}
     other = {"question": "순이익은 무엇을 뺀 것?", "options": ["a", "b", "c"]}
-    rows = [(7, content, 0, "해설", 1 / 3), (8, other, 0, "해설", 1 / 3)]
+    rows = [(7, content, 0, "해설", 1 / 3, None), (8, other, 0, "해설", 1 / 3, None)]
     monkeypatch.setattr(bank, "unseen", lambda conn, user, key: list(rows))
-
-    class Conn:
-        def __enter__(self):
-            return self
-
-        def __exit__(self, *a):
-            return False
-
     maker = bank.BankQuizMaker(Conn, rng=random.Random(0), spawn=lambda fn: None, allowed=lambda: False)
     s = new()
     held = Quiz("용어 뜻", "순이익", content, 0, "해설", 1 / 3, extra={"bank_id": 7})
@@ -196,6 +198,69 @@ def test_bank_skips_the_quiz_being_answered(monkeypatch):
     assert {maker(s, "순이익", "용어 뜻").extra["bank_id"] for _ in range(10)} == {8}
     s.hold = None                                    # 실제 세션: 둘 다 나올 수 있다
     assert {maker(s, "순이익", "용어 뜻").extra["bank_id"] for _ in range(20)} == {7, 8}
+
+
+def test_bank_skips_sort_rows_holding_the_shown_cases(monkeypatch):
+    """사례 분류: 지금 보여 준 사례 3개를 다 품은 다른 줄(예전 사례 4개 문제)도 가정 속에서 꺼내지 않는다.
+    답이 기록된 뒤 unseen 이 빼는 것과 같다 (#332 리뷰)."""
+    def sort(*cases):
+        return {"baskets": ["늘어남", "줄어듦"], "cases": list(cases)}
+
+    shown = sort("가 회사 사례", "나 회사 사례", "다 회사 사례")
+    rows = [(7, sort("가 회사 사례", "나 회사 사례", "다 회사 사례", "라 회사 사례"), [0, 1, 0, 1], "해설", 1 / 16, None),
+            (8, sort("라 회사 사례", "다 회사 사례", "나 회사 사례", "가 회사 사례"), [1, 0, 1, 0], "해설", 1 / 16, None),
+            (9, sort("마 회사 사례", "바 회사 사례", "사 회사 사례"), [0, 1, 0], "해설", 1 / 8, None)]
+    monkeypatch.setattr(bank, "unseen", lambda conn, user, key: list(rows))
+    maker = bank.BankQuizMaker(Conn, rng=random.Random(0), spawn=lambda fn: None, allowed=lambda: False)
+    s = new()
+    s.hold = Quiz("사례 분류", "순이익", shown, [0, 1, 0], "해설", 1 / 8, extra={"bank_id": 7})
+    assert {maker(s, "순이익", "사례 분류").extra["bank_id"] for _ in range(10)} == {9}
+    s.hold = None
+    assert {maker(s, "순이익", "사례 분류").extra["bank_id"] for _ in range(30)} == {7, 8, 9}
+
+
+# --- 사례 분류: 사례마다 채점한다 (#331). 가정은 맞힌 수 × 확신 ---
+
+SORT_KEY = [0, 1, 0]
+
+
+def sort_session():
+    """첫 퀴즈가 사례 분류(사례 3개)인 세션."""
+    s = ag.start(new())
+    tool_use_id, q = s.pending
+    s.pending = (tool_use_id, Quiz("사례 분류", q.concept, {"baskets": ["늘어남", "줄어듦"], "cases": ["가", "나", "다"]},
+                                   SORT_KEY, "해설", 1 / 8, notes=["가 이유", "나 이유", "다 이유"]))
+    return s
+
+
+@pytest.mark.parametrize("response, case_confidence, label", [
+    ([0, 1, 0], [2, 2, 2], "3/3-2"),   # 전부 맞힘, 모두 확실해요
+    ([0, 1, 0], [2, 1, 2], "3/3-1"),   # 전부 맞힘, 하나 헷갈려요
+    ([0, 1, 1], [2, 2, 2], "2/3-2"),   # 틀린 사례가 확실해요 → 확실해요
+    ([0, 1, 1], [2, 2, 1], "2/3-1"),   # 틀린 사례는 헷갈려요 → 헷갈려요
+    ([1, 1, 1], [1, 1, 1], "1/3-1"),
+    ([1, 0, 1], [1, 2, 1], "0/3-2"),
+])
+def test_sort_quiz_branches_by_cases_correct(model, response, case_confidence, label):
+    live = sort_session()
+    ag.answer(live, response, None, case_confidence=case_confidence)
+
+    s = sort_session()
+    spec = sp.start(s, spawn=inline)
+    assert len(spec.branches) == 8 and len({b.s.spec for b in spec.branches.values()}) == 8   # 맞힌 수 4가지 × 확신 2가지
+    before = len(model)
+    ag.grade(s, response, None, case_confidence=case_confidence)
+    assert spec.take(s) is True and len(model) == before
+    assert s.events == live.events and s.messages == live.messages
+    assert clean(s.log) == live.log and {x["spec"] for x in s.log[1:]} == {label}
+    graded = next(e for e in s.events if e["type"] == "graded")
+    assert graded["parts"] == [a == k for a, k in zip(response, SORT_KEY, strict=True)]   # 화면에는 실제 답의 사례별 결과가 간다
+    assert graded["notes"] == ["가 이유", "나 이유", "다 이유"]
+
+
+def test_other_kinds_keep_four_cases(model):
+    s = ag.start(new())
+    assert sp.cases_for(s.pending[1]) == [(True, 2, None), (True, 1, None), (False, 2, None), (False, 1, None)]
 
 
 # --- API ---
@@ -289,4 +354,13 @@ def test_preview_equals_what_gets_recorded(conn):
         p, after = m.preview(user, q, correct, 2)
         assert state.get_mastery(conn, user)[label] != after[label]          # 아직 기록하지 않았다
         real = state.update(conn, user, label, correct, guess, 2, kind="용어 뜻")
+        assert p == real and after == state.get_mastery(conn, user)
+    # 사례 분류: 사례별 결과로 한 번에 고친다 (#331). 맞힌 수마다 실제 기록과 같아야 한다
+    from tutor import quiz as qz
+
+    q = Quiz("사례 분류", label, {"baskets": ["늘어남", "줄어듦"], "cases": ["가", "나", "다"]}, [0, 1, 0], "해설", 1 / 8)
+    for parts in ([True, True, False], [False, False, False], [True, True, True], [False, True, False], [True, True, True]):
+        p, after = m.preview(user, q, all(parts), 2, parts)
+        real = state.update(conn, user, label, all(parts), q.guess_p, 2, kind="사례 분류",
+                            parts=parts, part_guess=qz.part_guess(q))
         assert p == real and after == state.get_mastery(conn, user)

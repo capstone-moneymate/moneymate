@@ -2,9 +2,12 @@
 
 왜: 답을 낸 뒤 다음 문제까지 튜터 호출 1번(설명이 끼면 2번, 3~9초)을 화면이 기다렸다 (2026-11-30 측정).
 튜터가 답 뒤에 받는 결과는 (정답 여부, 확신) 네 가지뿐이고 알 확률은 코드(BKT)가 계산하므로, 답이 오기 전에 만들 수 있다.
+사례 분류만 다르다 (#331): 사례마다 채점해서 결과가 (맞힌 사례 수, 묶은 확신)으로 갈린다. 사례 3개면 여덟 가지다.
+알 확률은 맞힌 수로만 정해지고(bkt.update_parts 는 칸 순서와 상관없다) 튜터도 맞힌 수만 받는다 (cases_correct).
 
 하는 일
 1. 퀴즈가 나가면 세션을 가정마다 복사한다: 맞음·확실해요 / 맞음·헷갈려요 / 틀림·확실해요 / 틀림·헷갈려요 (CASES).
+   사례 분류는 맞힌 수(전부 ~ 0개) × 확실해요·헷갈려요 (cases_for).
 2. 복사본마다 "그 답이 왔다"는 결과 메시지를 실제와 같은 함수(agent.answer_message)로 만들어 넣고,
    실제와 같은 튜터 루프(agent._advance)를 다음 퀴즈나 끝까지 돌린다. DB 에는 쓰지 않는다 (mastery.preview).
 3. 실제 답을 채점한 뒤(agent.grade) 그 답의 가정을 찾는다. 가정의 결과 메시지가 실제 메시지와 글자까지 같으면
@@ -16,6 +19,7 @@
 - 이번 달 비용이 월 한도의 BUDGET_SHARE 를 넘으면 하지 않는다 (카드 만들기와 실제 튜터 호출 몫을 남긴다)
 - 실제 답이 오면 쓰이지 않을 가정은 다음 모델 호출 전에 멈춘다 (Session.cancel). 이미 보낸 호출은 끝까지 가고 비용도 든다
 비용 기록(llm_cost_log)의 note 에 spec=O2 처럼 붙는다 (O 맞음 / X 틀림, 2 확실해요 / 1 헷갈려요).
+사례 분류는 spec=2/3-1 처럼 붙는다 (사례 3개 중 2개 맞힘, 헷갈려요).
 """
 import logging
 import os
@@ -30,6 +34,16 @@ log = logging.getLogger(__name__)
 CASES = ((True, 2), (True, 1), (False, 2), (False, 1))   # (정답 여부, 확신). 화면은 확신을 꼭 골라야 답을 낼 수 있다
 BUDGET_SHARE = 0.8    # 이번 달 비용이 월 한도의 이 비율을 넘으면 미리 돌리지 않는다
 WAIT_S = 60           # 실제 답이 왔을 때 아직 도는 가정을 기다리는 시간. 넘으면 그 자리에서 새로 부른다
+
+
+def cases_for(q) -> list[tuple]:
+    """이 퀴즈에 올 수 있는 답: (정답 여부, 확신, 칸별 결과 또는 None) 목록.
+    사례 분류는 맞힌 사례 수마다 (agent.grade 가 칸별로 채점하는 조건과 같다, quiz.grade_parts). 확신은 사례별 확신을 묶은 값이라
+    맞힌 수와 상관없이 둘 다 나올 수 있다 (quiz.combine_confidence). 칸 순서는 알 확률에 영향이 없어 앞에서부터 맞힌 것으로 둔다."""
+    if q.kind == "사례 분류" and isinstance(q.key, list):
+        n = len(q.key)
+        return [(k == n, confidence, [True] * k + [False] * (n - k)) for k in range(n, -1, -1) for confidence in (2, 1)]
+    return [(correct, confidence, None) for correct, confidence in CASES]
 
 
 def enabled() -> bool:
@@ -63,6 +77,7 @@ class Branch:
     s: ag.Session                        # 실제 세션의 복사본
     stop: threading.Event                # 켜지면 다음 모델 호출 전에 멈춘다
     real: object = None                  # 실제 세션의 지식 상태 (preview 로 읽기만 한다)
+    parts: list[bool] | None = None      # 사례 분류: 가정한 칸별 결과 (맞힌 수만 뜻이 있다)
     answer_msg: dict | None = None       # 가정으로 만든 결과 메시지
     base: tuple[int, int, int] = (0, 0, 0)   # 결과 메시지까지 넣은 뒤의 messages·events·log 길이. 그 뒤가 새로 받은 것
     ok: bool = False                     # 다음 퀴즈나 끝까지 갔다
@@ -74,12 +89,13 @@ def _run(b: Branch) -> None:
     s = b.s
     try:
         tool_use_id, q = s.pending
-        p, after = b.real.preview(s.user, q, b.correct, b.confidence)
+        p, after = b.real.preview(s.user, q, b.correct, b.confidence, b.parts)
         s.mastery = _Fixed(after)
         s.log[-1]["result"] = {"correct": b.correct, "confidence": b.confidence}
-        s.events.append(ag.graded_event(q, b.correct))
+        # 이 이벤트는 자리만 맞춘다. 실제 세션에는 agent.grade 가 넣은 것(사례별 결과 포함)이 남는다
+        s.events.append(ag.graded_event(q, b.correct, b.parts))
         s.pending, s.status = None, "running"
-        b.answer_msg = ag.answer_message(tool_use_id, q, b.correct, b.confidence, p, ag.tool_ready(s))
+        b.answer_msg = ag.answer_message(tool_use_id, q, b.correct, b.confidence, p, ag.tool_ready(s), b.parts)
         s.messages.append(b.answer_msg)
         b.base = (len(s.messages), len(s.events), len(s.log))
         ag._advance(s)
@@ -98,15 +114,18 @@ class Speculation:
     """퀴즈 하나에 대한 미리 돌리기. 만들 때 세션을 복사하므로, 세션이 바뀌지 않는 동안(세션 잠금을 쥐고) 만든다.
     spawn: 가정 하나를 돌리는 방법 (테스트에서는 바로 실행하고 None 을 돌려준다)."""
 
-    def __init__(self, s: ag.Session, cases=CASES, spawn=None):
+    def __init__(self, s: ag.Session, cases=None, spawn=None):
         spawn = spawn or _thread
         self.tool_use_id = s.pending[0]
-        self.branches: dict[tuple, Branch] = {}
-        for correct, confidence in cases:
+        self.branches: dict[tuple, Branch] = {}   # 열쇠: (정답 여부, 확신), 사례 분류는 (정답 여부, 확신, 맞힌 수)
+        for correct, confidence, *rest in (cases if cases is not None else cases_for(s.pending[1])):
+            parts = rest[0] if rest else None
             stop = threading.Event()
+            label = f"{sum(parts)}/{len(parts)}-{confidence}" if parts is not None else f"{'O' if correct else 'X'}{confidence}"
             copy = replace(s, messages=list(s.messages), events=list(s.events), log=[dict(x) for x in s.log],
-                           spec=f"{'O' if correct else 'X'}{confidence}", hold=s.pending[1], cancel=stop.is_set)
-            self.branches[(correct, confidence)] = Branch(correct, confidence, copy, stop, real=s.mastery)
+                           spec=label, hold=s.pending[1], cancel=stop.is_set)
+            key = (correct, confidence) if parts is None else (correct, confidence, sum(parts))
+            self.branches[key] = Branch(correct, confidence, copy, stop, real=s.mastery, parts=parts)
         for b in self.branches.values():
             b.thread = spawn(lambda b=b: _run(b))
 
@@ -119,8 +138,9 @@ class Speculation:
         """agent.grade(s) 뒤에 부른다. 실제 답과 같은 가정의 결과를 세션에 붙인다.
         True: 붙였다 (세션이 다음 퀴즈를 기다리거나 끝났다). False: 쓸 수 없다 → 부르는 쪽이 agent.resume(s).
         None: 그 가정이 아직 도는 중이다 (wait=False 일 때만. 뒤에서 wait=True 로 다시 부른다)."""
-        result = s.log[-1].get("result") or {}
-        b = self.branches.get((result.get("correct"), result.get("confidence")))
+        # 실제 답의 결과 메시지와 글자까지 같은 메시지를 만든 가정을 찾는다 (사례 분류는 맞힌 수까지 메시지에 들어 있다).
+        # 가정이 아직 메시지를 못 만들었으면(퀴즈가 나가자마자 답이 온 경우) 없는 것으로 본다
+        b = next((x for x in self.branches.values() if x.answer_msg is not None and x.answer_msg == s.messages[-1]), None)
         self.cancel(keep=b)
         if b is None:
             return False

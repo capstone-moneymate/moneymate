@@ -1,4 +1,5 @@
 """튜터 에이전트 반복: 도구 실행, 퀴즈에서 멈추고 답으로 이어가기, 상한. 모델 응답은 미리 정한 가짜다."""
+import json
 from types import SimpleNamespace
 
 import pytest
@@ -356,3 +357,25 @@ def test_tie_goes_to_target_that_other_targets_need():
     chain = ag.ConceptMap(["가", "나", "다"], {}, [("가", "나", 3), ("나", "다", 3)])
     s = ag.Session("u1", chain, ["다", "나", "가"], FakeMastery({"u1": {}}))
     assert ag.must_ask(s) == "가"
+
+
+def test_sort_quiz_graded_has_parts_and_notes():
+    # 사례 분류는 사례마다 맞았는지·이유를 graded 에 담고, 사례별 확신을 묶어 넘긴다 (#331)
+    q = qz.Quiz("사례 분류", "유통 주식 수", {"baskets": ["해당", "아님"], "cases": ["가", "나", "다"]}, [0, 1, 1], "해설",
+                1 / 8, notes=["가 이유", "나 이유", "다 이유"])
+    s = session({"순이익": 0.97})
+    s.status, s.pending, s.log = "waiting", ("t1", q), [{"tool": "ask_quiz"}]
+    ag.grade(s, [0, 1, 0], None, case_confidence=[1, 1, 2])   # 셋째를 확실하다고 했는데 틀림
+    g = s.events[-1]
+    assert g["type"] == "graded" and g["correct"] is False
+    assert g["parts"] == [True, True, False] and g["notes"] == ["가 이유", "나 이유", "다 이유"]
+    assert s.log[-1]["result"] == {"correct": False, "confidence": 2}
+    sent = json.loads(s.messages[-1]["content"][0]["content"])
+    assert sent["cases_correct"] == "2/3"
+    # 이유가 없는 예전 문제는 notes 를 빼고 보낸다. 다른 종류에는 parts 가 없다
+    s.status, s.pending = "waiting", ("t2", qz.Quiz("사례 분류", "유통 주식 수", q.content, [0, 1, 1], "해설", 1 / 8))
+    ag.grade(s, [0, 1, 1], 2)
+    assert s.events[-1]["parts"] == [True, True, True] and "notes" not in s.events[-1]
+    s.status, s.pending = "waiting", ("t3", qz.Quiz("용어 뜻", "유통 주식 수", {"question": "?", "options": ["a", "b"]}, 0, "", 0.5))
+    ag.grade(s, 0, 2)
+    assert "parts" not in s.events[-1]

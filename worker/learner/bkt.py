@@ -64,6 +64,25 @@ def update(p: float, correct: bool, guess: float, params: Params = DEFAULT) -> f
     return post + (1 - post) * params.p_learn
 
 
+def update_parts(p: float, parts: list[bool], guess: float, params: Params = DEFAULT) -> float:
+    """한 문제 안의 여러 칸(사례 분류의 사례들)을 한 번에 반영한 새 알 확률 (#331).
+    칸마다 "알면 1-slip / 모르면 guess 로 맞힘"을 곱해 베이즈 갱신을 한 번 하고, 배움 반영도 한 번만 한다.
+    칸마다 update 를 따로 부르면 한 문제에서 배움 반영이 칸 수만큼 들어가 알 확률이 부푼다.
+    예: p=0.3, 사례 3개(guess 1/2) 중 2개 맞힘 → 약 0.22 (문제 전체 오답으로 보면 약 0.05)."""
+    if not 0 <= p <= 1:
+        raise ValueError(f"알 확률은 0~1 이어야 해요: {p}")
+    if not parts:
+        raise ValueError("칸이 하나 이상 있어야 해요")
+    g, s = clamp_guess(guess), params.p_slip
+    know, not_know = p, 1 - p
+    for ok in parts:
+        know *= (1 - s) if ok else s
+        not_know *= g if ok else (1 - g)
+    total = know + not_know
+    post = p if total == 0 else know / total
+    return post + (1 - post) * params.p_learn
+
+
 def corrects_to_know(guess: float, params: Params = DEFAULT, know_p: float = 0.95, limit: int = 50) -> int | None:
     """처음 보는 개념을 몇 번 연달아 맞혀야 "안다"(know_p 이상)가 되는가. 민감도 분석용.
     limit 번 안에 못 넘으면 None."""

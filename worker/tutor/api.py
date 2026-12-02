@@ -8,7 +8,8 @@
 이벤트 (tutor/agent.py 가 만든다. 화면은 순서대로 그린다)
 - explain {concept, definition, detail, example} 짧은 설명. 정의·보충·예시 칸이 따로다 (example 은 빈 문자열일 수 있다)
 - quiz    {kind, concept, content, guess_p}      퀴즈. content 는 화면용이고 정답이 없다 (정답은 이 서버 메모리에만)
-- graded  {concept, kind, correct, key, explanation}  채점 결과. 답한 뒤라 정답(key)을 같이 준다
+- graded  {concept, kind, correct, key, explanation}  채점 결과. 답한 뒤라 정답(key)을 같이 준다.
+          사례 분류는 parts(사례마다 맞았는지)와 notes(사례마다 이유, 예전 문제는 없음)를 더 준다 (#331)
 - done    {by}                                    끝 (go_main: 본 문제로 / quiz_limit / call_limit / no_tool / stop:오류 / no_targets)
 응답의 events 는 이번 요청에서 새로 생긴 것만이다 (GET 은 전부).
 
@@ -26,7 +27,7 @@ import logging
 import threading
 import uuid
 from datetime import datetime, timedelta, timezone
-from typing import Any
+from typing import Annotated, Any
 from uuid import UUID
 
 from fastapi import APIRouter, HTTPException
@@ -104,6 +105,8 @@ class AnswerIn(BaseModel):
     answer: Any = Field(description="고른 보기 번호(0부터), 칩 빈칸은 빈칸 순서대로 칩 번호, 짝 맞추기는 용어 순서대로 뜻 번호, "
                                     "사례 분류는 사례 순서대로 바구니 번호")
     confidence: int | None = Field(default=None, ge=1, le=2, description="1 헷갈려요, 2 확실해요. 없으면 비움")
+    case_confidence: list[Annotated[int, Field(ge=1, le=2)]] | None = Field(
+        default=None, description="사례 분류만: 사례 순서대로 1 헷갈려요 / 2 확실해요 (#331). 없으면 confidence 를 쓴다")
     response_ms: int | None = Field(default=None, ge=0)
     answer_changes: int | None = Field(default=None, ge=0)
 
@@ -177,7 +180,8 @@ def answer(session_id: str, req: AnswerIn) -> TutorOut:
         e.seen = len(e.s.events)
         spec = e.spec if e.spec is not None and e.spec.tool_use_id == e.s.pending[0] else None
         try:
-            ag.grade(e.s, req.answer, req.confidence, response_ms=req.response_ms, answer_changes=req.answer_changes)
+            ag.grade(e.s, req.answer, req.confidence, response_ms=req.response_ms, answer_changes=req.answer_changes,
+                     case_confidence=req.case_confidence)
         except Exception as ex:   # 채점·기록 실패(DB 등): 기록 전이면 새 이벤트 없이 waiting 그대로,
                                   # 기록 뒤 상태 읽기에서 실패했으면 graded 와 done(stop:...) 으로 끝난 세션을 돌려준다
             log.warning("답을 채점하지 못했어요 (세션 %s): %s", session_id, ex)

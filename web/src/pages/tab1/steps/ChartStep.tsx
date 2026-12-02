@@ -93,7 +93,12 @@ const PriceVolumeChart = ({ data, hasRsi, label }: PriceVolumeChartProps) => {
 
     const line = { lastValueVisible: false, priceLineVisible: false, lineWidth: 2 } as const
     chart
-      .addSeries(LineSeries, { ...line, color: COLOR.primary })
+      // 가격 축: 16000.00 대신 16,000 (1,000 이상은 소수 없이, 그 아래는 소수 2자리까지, #327)
+      .addSeries(LineSeries, {
+        ...line,
+        color: COLOR.primary,
+        priceFormat: { type: 'custom', formatter: formatPrice, minMove: 0.01 },
+      })
       .setData(data.points.map((p) => ({ time: p.date, value: p.close })))
     chart
       .addSeries(
@@ -141,6 +146,9 @@ const PriceVolumeChart = ({ data, hasRsi, label }: PriceVolumeChartProps) => {
 
   return <div ref={containerRef} role="img" aria-label={label} style={{ height }} />
 }
+
+const formatPrice = (price: number) =>
+  price.toLocaleString('ko-KR', { maximumFractionDigits: Math.abs(price) >= 1000 ? 0 : 2 })
 
 /** 축·십자선의 날짜를 10/22 모양으로 */
 const formatDay = (time: Time) => {
