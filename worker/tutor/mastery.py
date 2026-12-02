@@ -20,6 +20,7 @@ from typing import Protocol
 
 from learner import state
 from learner.schedule import normalize_confidence
+from tutor import quiz as qz
 
 SURE, UNSURE = "확신해요", "애매해요"   # learner.schedule.normalize_confidence 가 받는 글자 (2 / 1)
 
@@ -28,7 +29,8 @@ class Mastery(Protocol):
     def get_mastery(self, user_id: str) -> dict[str, float]: ...
 
     def answer(self, user_id: str, quiz, response, correct: bool, confidence, *,
-               response_ms: int | None = None, answer_changes: int | None = None) -> float: ...
+               response_ms: int | None = None, answer_changes: int | None = None,
+               parts: list[bool] | None = None) -> float: ...
 
 
 @dataclass
@@ -50,7 +52,8 @@ class FakeMastery:
         self.p[user_id][concept] = new
         return new
 
-    def answer(self, user_id, quiz, response, correct, confidence, *, response_ms=None, answer_changes=None) -> float:
+    def answer(self, user_id, quiz, response, correct, confidence, *, response_ms=None, answer_changes=None,
+               parts=None) -> float:
         return self.update(user_id, quiz.concept, correct, confidence, quiz.guess_p)
 
 
@@ -78,10 +81,12 @@ class DbMastery:
                 self._attempt[user_id] = last + 1
         return self._attempt[user_id]
 
-    def answer(self, user_id, quiz, response, correct, confidence, *, response_ms=None, answer_changes=None) -> float:
+    def answer(self, user_id, quiz, response, correct, confidence, *, response_ms=None, answer_changes=None,
+               parts=None) -> float:
         attempt = self.attempt_no(user_id)
         p = state.update(self.conn, user_id, quiz.concept, correct, quiz.guess_p, confidence,
-                         response_ms=response_ms, answer_changes=answer_changes, kind=quiz.kind)
+                         response_ms=response_ms, answer_changes=answer_changes, kind=quiz.kind,
+                         parts=parts, part_guess=qz.part_guess(quiz) if parts else None)   # 사례별 BKT (#331)
         (node_id,) = self.conn.execute("SELECT id FROM concept_nodes WHERE label = %s", (quiz.concept,)).fetchone()
         self.conn.execute(
             """INSERT INTO concept_answers (user_id, node_id, source, card_id, attempt_no, quiz_kind, guess_p, quiz,
@@ -111,9 +116,10 @@ class ShortConnMastery:
         with self.connect() as conn:
             return state.get_mastery(conn, user_id)
 
-    def answer(self, user_id, quiz, response, correct, confidence, *, response_ms=None, answer_changes=None) -> float:
+    def answer(self, user_id, quiz, response, correct, confidence, *, response_ms=None, answer_changes=None,
+               parts=None) -> float:
         with self.connect() as conn:
             m = DbMastery(conn, self.card_id, commit=False)   # 커밋은 with 블록이 끝날 때
             m._attempt = self._attempt
             return m.answer(user_id, quiz, response, correct, confidence, response_ms=response_ms,
-                            answer_changes=answer_changes)
+                            answer_changes=answer_changes, parts=parts)

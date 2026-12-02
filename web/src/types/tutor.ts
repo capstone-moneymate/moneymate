@@ -2,6 +2,7 @@
  * 개념 단계 튜터 (server tutor 패키지 → 채점 서버 /tutor, docs/modules/tutor_server_api.md).
  * 이벤트 안의 키는 채점 서버 그대로(snake_case: guess_p)다.
  */
+import type { AnswerMeta, Confidence } from '@/types/card'
 
 /** 화면 A(보기 고르기) 4종류 + 화면 B(칩을 칸에 넣기) 3종류 (추가구현_계획 1-3) */
 export type TutorChoiceKind = '용어 뜻' | '헷갈리는 쌍' | '틀린 설명' | 'O/X'
@@ -26,7 +27,7 @@ export interface MatchContent {
   terms: string[]
   meanings: string[]
 }
-/** 사례 분류: 사례 4개를 바구니 2개로 */
+/** 사례 분류: 사례 3개를 바구니 2개로 */
 export interface SortContent {
   baskets: string[]
   cases: string[]
@@ -52,6 +53,10 @@ export interface TutorGradedEvent {
   correct: boolean
   key: number | number[]
   explanation: string
+  /** 사례 분류만: 사례 순서대로 맞았는지 (#331) */
+  parts?: boolean[]
+  /** 사례 분류만: 사례 순서대로 "왜 이 바구니인지". 예전 문제는 없다 (#331) */
+  notes?: string[]
 }
 
 /** 설명. 정의·보충·예시 칸이 따로 온다. example 은 빈 문자열일 수 있다 (그러면 "예를 들면" 상자를 숨긴다) */
@@ -85,3 +90,6 @@ export interface TutorState {
 
 /** 보기 고르기는 번호 하나, 칩을 칸에 넣기는 칸 순서대로 번호 목록 */
 export type TutorAnswer = number | number[]
+
+/** 튜터 답과 함께 보내는 풀이 기록. 사례 분류는 사례마다 확신(1 헷갈려요 / 2 확실해요)도 보낸다 (#331) */
+export type TutorAnswerMeta = AnswerMeta & { caseConfidence?: Confidence[] }

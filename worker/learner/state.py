@@ -40,16 +40,19 @@ def get_mastery(conn, user_id: str, params: bkt.Params = bkt.DEFAULT) -> dict[st
 
 def update(conn, user_id: str, concept: str, correct: bool, guess_p: float, confidence=None,
            params: bkt.Params = bkt.DEFAULT, *, response_ms: int | None = None, answer_changes: int | None = None,
-           kind: str | None = None, now: datetime | None = None) -> float:
+           kind: str | None = None, now: datetime | None = None,
+           parts: list[bool] | None = None, part_guess: float | None = None) -> float:
     """개념 퀴즈(튜터·복습) 답 하나를 반영하고 새 알 확률을 돌려준다. concept 은 노드 이름(label).
     confidence 는 1 헷갈려요 / 2 확실해요 (화면 글자로 와도 된다). 알 확률(BKT)은 정답과 추측 확률로만 고치고,
-    확신·응답 시간·답 변경은 복습 일정(FSRS 자동 평가)에 쓴다. kind 는 퀴즈 종류 (같은 종류끼리 응답 시간을 비교)."""
+    확신·응답 시간·답 변경은 복습 일정(FSRS 자동 평가)에 쓴다. kind 는 퀴즈 종류 (같은 종류끼리 응답 시간을 비교).
+    parts·part_guess: 사례 분류처럼 한 문제에 칸이 여럿이면 칸마다 맞았는지와 칸 하나를 찍어 맞힐 확률.
+    주면 알 확률을 칸별 결과로 한 번에 고친다 (bkt.update_parts, #331). 복습 일정은 correct(전부 맞힘)로 본다."""
     row = conn.execute("SELECT id FROM concept_nodes WHERE label = %s", (concept,)).fetchone()
     if row is None:
         raise UnknownConcept(concept)
     past = _past_quiz_times(conn, user_id, kind) if response_ms is not None and kind else []
     return _apply(conn, user_id, row[0], correct, guess_p, params, confidence=confidence, response_ms=response_ms,
-                  answer_changes=answer_changes, past_ms=past, now=now)
+                  answer_changes=answer_changes, past_ms=past, now=now, parts=parts, part_guess=part_guess)
 
 
 def update_causal(conn, user_id: str, causal_ids: list[str], correct: bool, guess_p: float,
@@ -192,7 +195,8 @@ def _causal_node(conn, causal_id: str) -> int | None:
 
 def _apply(conn, user_id: str, node_id: int, correct: bool, guess_p: float, params: bkt.Params, *,
            confidence=None, response_ms: int | None = None, answer_changes: int | None = None,
-           past_ms: list[int] | None = None, now: datetime | None = None) -> float:
+           past_ms: list[int] | None = None, now: datetime | None = None,
+           parts: list[bool] | None = None, part_guess: float | None = None) -> float:
     now = now or datetime.now(timezone.utc)
     correct = bool(correct)
     conf = sc.normalize_confidence(confidence)
@@ -209,8 +213,11 @@ def _apply(conn, user_id: str, node_id: int, correct: bool, guess_p: float, para
         (user_id, node_id),
     ).fetchone()
 
-    # 1. 알 확률 (BKT): 정답과 추측 확률로만
-    new_p = bkt.update(float(p), correct, guess_p, params)
+    # 1. 알 확률 (BKT): 정답과 추측 확률로만. 칸별 결과(parts, 사례 분류)가 있으면 칸마다 곱해 한 번에 (#331)
+    if parts:
+        new_p = bkt.update_parts(float(p), parts, part_guess if part_guess is not None else guess_p, params)
+    else:
+        new_p = bkt.update(float(p), correct, guess_p, params)
 
     # 2. 복습 일정 (FSRS): 정답·확신·응답 시간·답 변경으로 평가를 정한다
     memory = None if stability is None else sc.Memory(float(stability), float(difficulty), last_review, due)

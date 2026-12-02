@@ -146,13 +146,15 @@ def insert(conn, q: qz.Quiz, key: Key) -> int:
         if _stem(key.kind, content) == stem:
             return bank_id
     (bank_id,) = conn.execute(
-        """INSERT INTO quiz_bank (node_id, quiz_kind, pair, terms, variant, content, answer_key, explanation, guess_p, desc_hash)
-           VALUES (%s, %s, %s::jsonb, %s::jsonb, %s, %s::jsonb, %s::jsonb, %s, %s, %s) RETURNING id""",
+        """INSERT INTO quiz_bank (node_id, quiz_kind, pair, terms, variant, content, answer_key, explanation, guess_p, desc_hash,
+                                answer_notes)
+           VALUES (%s, %s, %s::jsonb, %s::jsonb, %s, %s::jsonb, %s::jsonb, %s, %s, %s, %s::jsonb) RETURNING id""",
         (_node_id(conn, key.concept), key.kind,
          json.dumps(list(key.pair), ensure_ascii=False) if key.pair else None,
          json.dumps(list(key.terms), ensure_ascii=False) if key.terms else None,
          key.variant, json.dumps(q.content, ensure_ascii=False), json.dumps(q.key, ensure_ascii=False),
-         q.explanation, q.guess_p, desc_hash(key.desc))).fetchone()
+         q.explanation, q.guess_p, desc_hash(key.desc),
+         json.dumps(q.notes, ensure_ascii=False) if q.notes else None)).fetchone()   # 사례 이유 (015, #331)
     return bank_id
 
 
@@ -162,7 +164,7 @@ def usable(conn, key: Key) -> int:
 
 
 def unseen(conn, user_id: str, key: Key) -> list[tuple]:
-    """그 사용자가 아직 안 푼 문제: (id, content, answer_key, explanation, guess_p) 목록, id 순.
+    """그 사용자가 아직 안 푼 문제: (id, content, answer_key, explanation, guess_p, answer_notes) 목록, id 순.
     번호가 달라도 이미 푼 문제와 문제 글이 같으면 뺀다 (#316).
     사례 분류는 푼 사례 묶음이 은행 줄의 사례 안에 다 들어 있어도 뺀다: 예전 사례 4개 줄은 꺼낼 때 3개로 줄여 내므로(#323)
     기록에는 보여 준 3개만 남아 문제 글이 같지 않다. 그러면 같은 3개를 품은 다른 줄이 다시 나올 수 있었다 (#332 리뷰)."""
@@ -170,7 +172,7 @@ def unseen(conn, user_id: str, key: Key) -> list[tuple]:
     done = {qz.stem_key(qz.problem_text(key.kind, c)) for c in answered}
     done_cases = [s for s in map(_case_set, answered) if s] if key.kind == "사례 분류" else []
     rows = conn.execute(
-        """SELECT b.id, b.content, b.answer_key, b.explanation, b.guess_p
+        """SELECT b.id, b.content, b.answer_key, b.explanation, b.guess_p, b.answer_notes
            FROM quiz_bank b JOIN concept_nodes n ON n.id = b.node_id
            WHERE n.label = %s AND b.quiz_kind = %s AND b.variant = %s AND b.desc_hash = %s AND b.active
              AND NOT EXISTS (SELECT 1 FROM concept_answers a
@@ -215,8 +217,8 @@ class BankQuizMaker:
         if kind == "사례 분류":   # 예전에 쌓인, 사례에 결론이 들어 있는 문제는 내지 않는다 (#324)
             rows = [r for r in rows if not qz.answer_in_case(r[1])]
         if rows:
-            bank_id, content, answer_key, explanation, guess_p = self.rng.choice(rows)
-            q = qz.Quiz(kind, concept, content, answer_key, explanation, guess_p)
+            bank_id, content, answer_key, explanation, guess_p, notes = self.rng.choice(rows)
+            q = qz.Quiz(kind, concept, content, answer_key, explanation, guess_p, notes=notes or None)   # 사례 이유 (#331)
             q = qz.shuffle(qz.fit_cases(q, self.rng), self.rng)   # 예전 사례 4개 문제는 3개로 (#323)
             q.extra["bank_id"] = bank_id
             # 마지막 안 푼 문제를 꺼냈다 (문제 글이 같은 것은 하나로 센다): 다음 것을 뒤에서 만들어 둔다

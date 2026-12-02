@@ -92,12 +92,12 @@ def test_ox_chips_match_classify():
         qz.to_quiz("짝 맞추기", "주당순이익", {"meanings": ["가"], "explanation": "e"}, terms=["a", "b", "c"])
 
     cls = {"baskets": ["해당", "해당 안 함"], "explanation": "e",
-           "cases": [{"text": t, "basket": b} for t, b in [("가", 0), ("나", 1), ("다", 0)]]}
+           "cases": [{"text": t, "basket": b, "why": f"{t} 이유"} for t, b in [("가", 0), ("나", 1), ("다", 0)]]}
     assert qz.to_quiz("사례 분류", "자사주 소각", cls).key == [0, 1, 0]
-    four = cls | {"cases": cls["cases"] + [{"text": "라", "basket": 1}]}
+    four = cls | {"cases": cls["cases"] + [{"text": "라", "basket": 1, "why": "라 이유"}]}
     with pytest.raises(qz.QuizError, match="사례 3개"):
         qz.to_quiz("사례 분류", "자사주 소각", four)
-    one_side = cls | {"cases": [{"text": t, "basket": 0} for t in "가나다"]}
+    one_side = cls | {"cases": [{"text": t, "basket": 0, "why": "이유"} for t in "가나다"]}
     with pytest.raises(qz.QuizError, match="한쪽만"):
         qz.to_quiz("사례 분류", "자사주 소각", one_side)
 
@@ -145,7 +145,7 @@ def test_shuffle_keeps_answer_text():
         c = qz.shuffle(_chips(), rng)
         assert [c.content["chips"][k] for k in c.key] == ["자사주", "소각"] and c.guess_p == _chips().guess_p
     cls = {"baskets": ["해당", "해당 안 함"], "explanation": "e",
-           "cases": [{"text": x, "basket": b} for x, b in [("가", 0), ("나", 1), ("다", 0)]]}
+           "cases": [{"text": x, "basket": b, "why": f"{x} 이유"} for x, b in [("가", 0), ("나", 1), ("다", 0)]]}
     s = qz.shuffle(qz.to_quiz("사례 분류", "자사주 소각", cls), random.Random(3))
     assert dict(zip(s.content["cases"], s.key)) == {"가": 0, "나": 1, "다": 0}
     ox = qz.to_quiz("O/X", "자사주 소각", {"statement": "s", "answer": False, "explanation": "e"})
@@ -184,10 +184,12 @@ def test_claims_by_kind():
                                                "explanation": " "})
     assert [ok for _, ok in qz.claims(wrong)] == [True, True, False]   # 빈 해설은 넣지 않는다
     cls = {"baskets": ["기업", "상장기업"], "explanation": "",
-           "cases": [{"text": x, "basket": b} for x, b in [("가", 0), ("나", 1), ("다", 0)]]}
+           "cases": [{"text": x, "basket": b, "why": f"{x} 이유"} for x, b in [("가", 0), ("나", 1), ("다", 0)]]}
     got = qz.claims(qz.to_quiz("사례 분류", "자사주 소각", cls))
     assert got[:4] == [("'가' → 기업", True), ("'가' → 상장기업", False), ("'나' → 기업", False), ("'나' → 상장기업", True)]
-    assert len(got) == 6                                                # 사례마다 두 바구니 (#237 리뷰)
+    assert len(got) == 9                                                # 사례마다 두 바구니 (#237 리뷰) + 사례 이유 3개
+    assert got[6:] == [("'가' 가 기업 인 이유: 가 이유", True), ("'나' 가 상장기업 인 이유: 나 이유", True),
+                       ("'다' 가 기업 인 이유: 다 이유", True)]                # 사례 이유도 참이어야 한다 (#331)
 
 
 def _judge(monkeypatch, judges, advice=False):
@@ -351,7 +353,7 @@ def test_answer_in_case_finds_verdict_sentences():
 
 def test_case_quiz_with_answer_in_case_is_rejected():
     cls = {"baskets": ["주식 수가 줄어든다", "주식 수가 그대로다"], "explanation": "e",
-           "cases": [{"text": t, "basket": b} for t, b in [("사들인 자사주를 소각했다", 0),
+           "cases": [{"text": t, "basket": b, "why": f"{t} 이유"} for t, b in [("사들인 자사주를 소각했다", 0),
                                                            ("자사주를 금고에 보관하니 주식 수가 그대로다", 1),
                                                            ("현금 배당을 했다", 1)]]}
     with pytest.raises(qz.QuizError, match="결론"):
@@ -371,3 +373,42 @@ def test_fit_cases_trims_old_four_case_quiz_keeping_both_baskets():
     assert qz.fit_cases(new, random.Random(0)) is new
     choice = qz.Quiz("용어 뜻", "c", {"question": "?", "options": ["a", "b", "c"]}, 0, "", 1 / 3)
     assert qz.fit_cases(choice, random.Random(0)) is choice
+
+# --- 사례마다 (#331) ---
+
+def _cases_quiz():
+    cls = {"baskets": ["해당", "해당 안 함"], "explanation": "e",
+           "cases": [{"text": t, "basket": b, "why": f"{t} 이유"} for t, b in [("가", 0), ("나", 1), ("다", 1)]]}
+    return qz.to_quiz("사례 분류", "자사주 소각", cls)
+
+
+def test_case_notes_follow_shuffle_and_fit():
+    q = _cases_quiz()
+    assert q.notes == ["가 이유", "나 이유", "다 이유"]
+    for seed in range(10):
+        s = qz.shuffle(q, random.Random(seed))
+        assert [n.split()[0] for n in s.notes] == s.content["cases"]      # 이유가 사례를 따라간다
+    old = qz.Quiz("사례 분류", "c", {"baskets": ["예", "아니오"], "cases": ["가", "나", "다", "라"]}, [0, 1, 1, 1], "", 1 / 16,
+                  notes=["가 이유", "나 이유", "다 이유", "라 이유"])
+    f = qz.fit_cases(old, random.Random(1))
+    assert [n.split()[0] for n in f.notes] == f.content["cases"]
+    bare = qz.Quiz("사례 분류", "c", {"baskets": ["예", "아니오"], "cases": ["가", "나", "다"]}, [0, 1, 1], "", 1 / 8)
+    assert qz.shuffle(bare, random.Random(0)).notes is None                # 예전 문제는 이유가 없다
+    no_why = {"baskets": ["해당", "해당 안 함"], "explanation": "e",
+              "cases": [{"text": t, "basket": b, "why": " "} for t, b in [("가", 0), ("나", 1), ("다", 1)]]}
+    with pytest.raises(qz.QuizError, match="이유"):
+        qz.to_quiz("사례 분류", "자사주 소각", no_why)
+
+
+def test_grade_parts_and_combine_confidence():
+    q = _cases_quiz()   # 정답 [0, 1, 1]
+    assert qz.grade_parts(q, [0, 1, 0]) == [True, True, False] and not qz.grade(q, [0, 1, 0])
+    assert qz.grade_parts(q, [0, 1]) is None                                 # 답 모양이 다르면 None
+    assert qz.grade_parts(qz.to_quiz("용어 뜻", "주당순이익", CHOICE), 0) is None
+    assert qz.part_guess(q) == 0.5
+    # 틀린 사례를 확실하다고 했으면 확실(= 확실한데 틀림), 아니면 하나라도 헷갈리면 헷갈려요
+    assert qz.combine_confidence([True, True, False], [1, 1, 2]) == 2
+    assert qz.combine_confidence([True, True, False], [2, 2, 1]) == 1
+    assert qz.combine_confidence([True, True, True], [2, 2, 2]) == 2
+    assert qz.combine_confidence([True, True, True], [2, 1, 2]) == 1
+    assert qz.combine_confidence([True, True, True], [2, 2]) is None
