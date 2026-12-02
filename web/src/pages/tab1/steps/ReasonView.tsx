@@ -19,6 +19,19 @@ interface ReasonViewProps {
   past?: PastAnswer | null
 }
 
+/**
+ * 출제가 상황 칸(context)에 함께 쓴 "고른 답은 채점하지 않아요" 문장. 안내는 화면이 따로 작게 보여 주므로 떼어 낸다 (#325)
+ * 예: "관찰 질문이라 고른 답은 채점하지 않아요. 기록: 전 거래일 대비 +28.9%, …"
+ */
+const NOT_GRADED = /[^.!?]*채점하지\s*않[^.!?]*[.!?]?\s*/g
+
+/** 상황 칸을 안내 문장 없이, "기록:" 머리말은 작은 제목으로 나눈다 */
+const splitContext = (context: string | null | undefined) => {
+  const text = (context ?? '').replace(NOT_GRADED, '').trim()
+  const m = /^(기록|상황)\s*:\s*/.exec(text)
+  return { label: m?.[1] ?? null, body: m ? text.slice(m[0].length) : text }
+}
+
 /** 판단해보기(선택 + 근거). 선택은 채점하지 않고 근거만 루브릭으로 채점한다 */
 export const ReasonView = ({ step, onNext, past }: ReasonViewProps) => {
   const reviewing = past !== undefined
@@ -28,6 +41,7 @@ export const ReasonView = ({ step, onNext, past }: ReasonViewProps) => {
   const [choice, setChoice] = useState<number | null>(pastChoice >= 0 ? pastChoice : null)
   const [reason, setReason] = useState(pastInput?.reason ?? '')
   const score = past?.result.grade?.score
+  const ctx = splitContext(step.context)
   const submit = useSubmitAnswer()
   const ready = choice !== null && reason.trim().length >= MIN_REASON
 
@@ -82,7 +96,17 @@ export const ReasonView = ({ step, onNext, past }: ReasonViewProps) => {
       onButton={() => (reviewing ? onNext(past?.result) : send())}
     >
       {/* UI 시안 app.html 의 판단 화면: 상황 설명(회색 칸) → 나의 판단 → 근거 */}
-      {step.context && <p className="mm-ctx mt-0">{step.context}</p>}
+      {ctx.body && (
+        <p className="mm-ctx mt-0">
+          {ctx.label && <small>{ctx.label}</small>}
+          {ctx.body}
+        </p>
+      )}
+      {!reviewing && (
+        <p className="text-faint mt-1.5 px-1 text-xs font-semibold">
+          고른 답은 채점하지 않고, 근거로 적용판단 점수를 매겨요
+        </p>
+      )}
 
       {step.choices.length > 0 && (
         <ul className="mm-opts mt-3" aria-label="나의 판단">
@@ -126,9 +150,6 @@ export const ReasonView = ({ step, onNext, past }: ReasonViewProps) => {
           {score == null ? '이 답안은 채점하지 못했어요' : `그때 적용판단 점수 ${score}점`}
         </p>
       )}
-      {!reviewing && (
-        <p className="text-faint mt-2 text-xs font-semibold">근거로 적용판단 점수를 매겨요</p>
-      )}
       {limited ? (
         <div className="mm-ctx text-sm">
           <p>{limited}</p>
@@ -154,8 +175,8 @@ export const ReasonView = ({ step, onNext, past }: ReasonViewProps) => {
  * 채점이 얼마나 걸릴지 화면은 알 수 없어서 진행률이나 남은 시간은 보여 주지 않는다
  */
 const Grading = ({ choice, reason }: { choice: string | null; reason: string }) => (
-  <StepFrame buttonLabel="잠시만 기다려 주세요" buttonDisabled onButton={() => {}}>
-    <div className="flex flex-col items-center pt-6 text-center" role="status">
+  <StepFrame buttonLabel="잠시만 기다려 주세요" buttonDisabled onButton={() => {}} center>
+    <div className="flex flex-col items-center text-center" role="status">
       <Mate mood="think" className="size-[92px]" />
       <p className="font-display mt-2 text-[23px] leading-tight">
         AI가 채점 중이에요

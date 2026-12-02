@@ -1674,24 +1674,6 @@
     font-weight: 800;
   }
 
-  /* 잘 모르겠어요로 답을 봤을 때의 노란 칸 */
-  .mm-l-foot.hm {
-    border-radius: 24px 24px 0 0;
-    padding-top: 18px;
-    animation: mm-sheet-up 0.35s var(--ease-out) both;
-    background: var(--color-butter-soft);
-  }
-  .mm-l-foot.hm .mm-verdict {
-    color: var(--color-butter-ink);
-  }
-  .mm-opt.shown {
-    background: var(--color-blue-soft);
-    border-color: #c9dfff;
-  }
-  .mm-opt.shown .k {
-    background: var(--color-blue);
-    color: #fff;
-  }
   .mm-stmt {
     margin-top: 14px;
     padding: 16px 18px;

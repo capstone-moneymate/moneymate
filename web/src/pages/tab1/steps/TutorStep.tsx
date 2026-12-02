@@ -4,9 +4,9 @@ import { fetchTutor, useTutorAnswer, useTutorStart } from '@/api/tutor'
 import { Mate } from '@/components/Mate'
 import { useLearnStore } from '@/store/learnStore'
 import type { ConceptStep } from '@/types/card'
-import type { AnswerMeta } from '@/types/card'
 import type {
   TutorAnswer,
+  TutorAnswerMeta,
   TutorEvent,
   TutorExplainEvent,
   TutorGradedEvent,
@@ -142,7 +142,7 @@ export const TutorStep = ({ cardId, step, onNext, nextLabel }: TutorStepProps) =
     }
   }
 
-  const submit = (value: TutorAnswer, meta: AnswerMeta) => {
+  const submit = (value: TutorAnswer, meta: TutorAnswerMeta) => {
     if (unsure) {
       void reconcile() // 앞의 답이 서버에 들어갔는지 모른다: 다시 내지 않고 먼저 맞춘다
       return
@@ -224,7 +224,7 @@ interface QuizScreenProps {
     error: string | null
     onNext: () => void
   }
-  submit: (value: TutorAnswer, meta: AnswerMeta) => void
+  submit: (value: TutorAnswer, meta: TutorAnswerMeta) => void
 }
 
 /** 종류에 따라 화면 A·B. key={here} 로 문제마다 고른 답·시간을 새로 시작한다 */

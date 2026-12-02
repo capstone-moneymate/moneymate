@@ -22,8 +22,6 @@ interface QuizState {
   /** 순서·짝 맞추기에서 섞어 보여 주는 순서 */
   rows: number[]
   done: boolean
-  /** 다 고르지 않고 [잘 모르겠어요]로 답을 봤다 */
-  skip: boolean
 }
 
 const shuffled = (n: number): number[] => {
@@ -49,7 +47,6 @@ const initState = (q: LabQuiz): QuizState => {
     pairs: q.kind === 'match' ? Array<number | null>(n).fill(null) : [],
     rows: shuffled(n),
     done: false,
-    skip: false,
   }
 }
 
@@ -62,7 +59,6 @@ const isReady = (q: LabQuiz, st: QuizState) =>
 
 /** 채점은 화면이 한다 (정답이 labData 에 있다) */
 const isRight = (q: LabQuiz, st: QuizState) => {
-  if (st.skip) return false
   if (q.kind === 'order') return st.pick.length === q.s.length && st.pick.every((v, i) => v === i)
   if (q.kind === 'match') return st.pairs.every((v, i) => v === i)
   return st.sel === q.a
@@ -83,7 +79,7 @@ const answerText = (q: LabQuiz) =>
  * 분석 자료 퀴즈 화면 (/lab/topic/:id). 자료 하나를 개념 한 장 → (실제 자료 한 장) → 퀴즈 3문제로 푼다.
  * 실제 자료 장은 실제 데이터가 있는 자료(topic.doc)에만 있다.
  * 문제 종류 다섯 가지: 객관식 · O/X · 빈칸 채우기 · 짝 맞추기 · 순서 맞추기.
- * 아래 버튼은 [잘 모르겠어요] [확인]. 잘 모르겠어요는 고르지 않아도 누를 수 있고 정답을 보여 준다.
+ * 아래 버튼은 탭1 퀴즈와 같은 [헷갈려요] [확실해요] (#330). 답을 고르면 둘 다 눌러 정답을 확인한다.
  * 마지막 문제를 풀면 그 자료를 "완료"로 저장하고, 모든 자료를 다 풀었으면 완료 화면이 나온다.
  */
 export const LabQuizPage = () => {
@@ -120,10 +116,8 @@ const LabSession = ({ topic }: { topic: LabTopic }) => {
   const update = (patch: Partial<QuizState>) =>
     setStates(states.map((s, i) => (i === qi ? { ...s, ...patch } : s)))
 
-  const check = (unsure: boolean) => {
-    const next = states.map((s, i) =>
-      i === qi ? { ...s, done: true, skip: unsure && !isReady(q, s) } : s,
-    )
+  const check = () => {
+    const next = states.map((s, i) => (i === qi ? { ...s, done: true } : s))
     setStates(next)
     // 마지막 문제까지 풀면 이 자료를 완료로 저장한다
     if (qi === total - 1) {
@@ -141,7 +135,7 @@ const LabSession = ({ topic }: { topic: LabTopic }) => {
   const ok = asked && st.done ? isRight(q, st) : null
   // 앞 장 + 문제 수만큼. 문제는 채점하면 그 칸이 찬다
   const percent = Math.round(((index + (asked && st.done ? 1 : 0)) / (total + intro)) * 100)
-  const tone = ok === null ? '' : st.skip ? 'hm' : ok ? 'ok' : 'no'
+  const tone = ok === null ? '' : ok ? 'ok' : 'no'
   const answer = answerText(q)
   const tail = answer ? `, 정답은 ${answer}예요` : ''
 
@@ -181,17 +175,21 @@ const LabSession = ({ topic }: { topic: LabTopic }) => {
         </div>
       ) : !st.done ? (
         <div className="mm-l-foot">
-          <div className="mm-two">
-            <button type="button" onClick={() => check(true)} className="mm-btn ghost">
-              잘 모르겠어요
-            </button>
+          {/* 탭1 퀴즈와 같은 확신 버튼 (#330). 분석 자료는 확신을 기록하지 않아 둘 다 정답을 확인한다 */}
+          <p className="text-sub text-center text-[13px] font-semibold">
+            이 답, 확실한가요? 누르면 정답을 확인해요
+          </p>
+          <div className="mm-two" role="group" aria-label="확신 정도를 고르고 정답 확인">
             <button
               type="button"
-              onClick={() => check(false)}
+              onClick={check}
               disabled={!isReady(q, st)}
-              className="mm-btn"
+              className="mm-btn ghost"
             >
-              확인
+              헷갈려요
+            </button>
+            <button type="button" onClick={check} disabled={!isReady(q, st)} className="mm-btn">
+              확실해요
             </button>
           </div>
         </div>
@@ -199,12 +197,10 @@ const LabSession = ({ topic }: { topic: LabTopic }) => {
         <div className={`mm-l-foot ${tone} max-h-[62%] overflow-y-auto`}>
           <div role="status">
             <p className="mm-verdict">
-              {st.skip ? <HmmIcon /> : <VerdictIcon ok={ok === true} />}
-              {st.skip
-                ? `괜찮아요${tail || ', 정답은 이래요'}`
-                : ok
-                  ? '정답이에요!'
-                  : `아쉬워요${tail || (q.kind === 'order' ? ', 순서가 달라요' : ', 짝이 달라요')}`}
+              <VerdictIcon ok={ok === true} />
+              {ok
+                ? '정답이에요!'
+                : `아쉬워요${tail || (q.kind === 'order' ? ', 순서가 달라요' : ', 짝이 달라요')}`}
             </p>
             <p className="mm-why">{q.e}</p>
           </div>
@@ -310,9 +306,8 @@ const QuizBody = ({ q, st, update }: QuizBodyProps) => {
 
   if (q.kind === 'blank') {
     const sel = typeof st.sel === 'number' ? st.sel : null
-    // 고르지 않고 답을 봤으면 빈칸에 정답을 채워 보여 준다
-    const shown = show && (st.skip || sel === null) ? q.a : sel
-    const bad = show && !st.skip && sel !== q.a
+    const shown = sel
+    const bad = show && sel !== q.a
     return (
       <>
         <p className="mm-box mm-stmt">
@@ -344,8 +339,8 @@ const QuizBody = ({ q, st, update }: QuizBodyProps) => {
       <>
         <div className="mm-match">
           {q.l.map((label, i) => {
-            const v = show && st.skip ? i : st.pairs[i]
-            const cls = show ? (st.skip || v === i ? 'ok' : 'bad') : i === active ? 'act' : ''
+            const v = st.pairs[i]
+            const cls = show ? (v === i ? 'ok' : 'bad') : i === active ? 'act' : ''
             return (
               <div key={label} className={`row ${cls}`}>
                 <span className="ml">{label}</span>
@@ -389,15 +384,7 @@ const QuizBody = ({ q, st, update }: QuizBodyProps) => {
     <div className="mm-opts">
       {st.rows.map((v) => {
         const at = st.pick.indexOf(v)
-        const cls = show
-          ? st.skip
-            ? 'shown'
-            : at === v
-              ? 'right'
-              : 'wrong'
-          : at < 0
-            ? 'k-empty'
-            : ''
+        const cls = show ? (at === v ? 'right' : 'wrong') : at < 0 ? 'k-empty' : ''
         return (
           <button
             key={v}
@@ -409,7 +396,7 @@ const QuizBody = ({ q, st, update }: QuizBodyProps) => {
             aria-pressed={!show && at > -1}
             className={`mm-opt ${cls}`}
           >
-            <span className="k">{show && st.skip ? v + 1 : at > -1 ? at + 1 : '0'}</span>
+            <span className="k">{at > -1 ? at + 1 : '0'}</span>
             {q.s[v]}
           </button>
         )
@@ -483,18 +470,3 @@ const LabResult = ({ progress }: { progress: LabProgress }) => {
     </div>
   )
 }
-
-/** 동그라미 안의 물음표 (잘 모르겠어요로 답을 봤을 때) */
-const HmmIcon = () => (
-  <svg viewBox="0 0 30 30" aria-hidden>
-    <circle cx="15" cy="15" r="15" fill="currentColor" />
-    <path
-      d="M11.5 12a3.5 3.5 0 1 1 5.3 3c-1.1.7-1.8 1.4-1.8 2.6"
-      fill="none"
-      stroke="#fff"
-      strokeWidth="2.8"
-      strokeLinecap="round"
-    />
-    <circle cx="15" cy="21.8" r="1.7" fill="#fff" />
-  </svg>
-)

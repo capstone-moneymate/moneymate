@@ -560,6 +560,53 @@ def chart_data(ticker: str, check: dict) -> dict:
     return out
 
 
+CALC_MARK = "계산:"   # 해설에 이미 붙였는지 알아보는 머리말 (scripts/add_chart_calc.py 가 두 번 붙이지 않게)
+
+
+def _day(d: str) -> str:
+    """'2026-11-24' → '11월 24일'"""
+    x = date.fromisoformat(d)
+    return f"{x.month}월 {x.day}일"
+
+
+def _price(ticker: str, v: float) -> str:
+    """국내 종목(6자리)은 원 단위 정수, 그 밖(지수·미국 종목)은 소수 2자리까지"""
+    return f"{v:,.0f}원" if re.fullmatch(r"\d{6}", ticker) else f"{v:,.2f}".rstrip("0").rstrip(".")
+
+
+def calc_line(ticker: str, check: dict, chart: dict) -> str | None:
+    """차트 문제의 정답을 어떻게 구했는지 한 줄 (#327). 숫자는 화면 차트와 같은 값(chart.points)과 tools 로 코드가 계산한다.
+    해설은 모델이 써서 계산식이 빠지면 학습자가 왜 그 값인지 모른다. rsi 는 식이 길어 붙이지 않는다(None)."""
+    metric, points = check.get("metric"), chart.get("points") or []
+    if not points:
+        return None
+    if metric == "return_pct":
+        a, b = points[0], points[-1]
+        pct = indicators.pct_return(a["close"], b["close"])
+        return (f"{CALC_MARK} {_day(a['date'])} 종가 {_price(ticker, a['close'])} → {_day(b['date'])} 종가 "
+                f"{_price(ticker, b['close'])}, ({_price(ticker, b['close'])} − {_price(ticker, a['close'])}) ÷ "
+                f"{_price(ticker, a['close'])} ≈ {pct:+.1f}%")
+    if metric == "volume_ratio":
+        end = check["end_date"]
+        vols = tools.load_prices(ticker, date.fromisoformat(end), tools.AVG_DAYS + 1)["volume"].astype(float).tolist()
+        *before, today = vols
+        avg = sum(before) / len(before)
+        return (f"{CALC_MARK} {_day(end)} 거래량 {today:,.0f}주 ÷ 직전 {len(before)}거래일 평균 {avg:,.0f}주 "
+                f"≈ {indicators.volume_ratio(vols):.1f}배")
+    if metric == "top_volume_date":
+        top = min(points, key=lambda p: (-p["volume"], p["date"]))   # 같으면 이른 날 (top_volume_days 와 같게)
+        return f"{CALC_MARK} 기간 중 거래량이 가장 많은 날은 {_day(top['date'])} ({top['volume']:,}주)"
+    return None
+
+
+def with_calc(explanation: str, ticker: str, check: dict, chart: dict) -> str:
+    """해설 끝에 계산 한 줄을 붙인다. 이미 붙어 있거나 붙일 식이 없으면 그대로."""
+    if CALC_MARK in (explanation or ""):
+        return explanation
+    line = calc_line(ticker, check, chart)
+    return f"{explanation.rstrip()}\n{line}" if line else explanation
+
+
 def step_rows(card: dict, seed: str) -> list[dict]:
     """steps 테이블 행 (content 는 화면에 내려보내는 부분, answer 는 서버만 보는 정답).
     chart 단계는 가격을 읽어 content.chart 를 채운다 (DB 필요)."""
@@ -577,6 +624,7 @@ def step_rows(card: dict, seed: str) -> list[dict]:
             answer = {"correct": s["answer_index"], "explanation": s["explanation"]}
             if kind == "chart":
                 answer["check"] = s["chart_check"]
+                answer["explanation"] = with_calc(s["explanation"], s["ticker"], s["chart_check"], content["chart"])
         elif kind == "causal_order":
             c = s["causal"]
             content |= {"question": s["question"], "items": _shuffled(s["items"], c["answer_order"], seed)}
