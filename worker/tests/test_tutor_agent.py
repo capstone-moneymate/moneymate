@@ -286,6 +286,28 @@ def test_start_and_answer_carry_current_state(monkeypatch, no_guard):
     assert res["state"]["targets"][0]["concept"] == "주당순이익"
 
 
+def test_state_carries_quizzes_left(monkeypatch):
+    # 상한까지 남은 퀴즈 수를 상태에 넣는다: 튜터가 대화를 보고 세다가 틀려, 퀴즈가 남았는데 끝내려다 거절당했다
+    import json
+    fake_quiz(monkeypatch)
+    calls = script(monkeypatch,
+                   ("tool_use", [tool_use("ask_quiz", concept="주당순이익", kind="용어 뜻")]),
+                   ("tool_use", [tool_use("go_main")]),          # 목표와 퀴즈가 남았다: 거절된다
+                   ("tool_use", [tool_use("ask_quiz", concept="주당순이익", kind="O/X")]))
+    s = session()
+    s.max_quizzes = 3
+    assert ag.tool_ready(s)["quizzes_left"] == 3
+    s = ag.start(s)
+    assert '"quizzes_left": 3' in calls[0]["messages"][0]["content"]          # 처음 상태
+    s = ag.answer(s, 1, "확신해요")
+    answered = json.loads(calls[1]["messages"][-1]["content"][0]["content"])
+    assert answered["state"]["quizzes_left"] == 2                              # 답 결과의 상태
+    refused = calls[2]["messages"][-1]["content"][0]["content"]
+    assert "남은 퀴즈 2개" in refused and '"quizzes_left": 2' in refused        # 끝내기 거절 글의 상태
+    assert s.status == "waiting" and ag.tool_ready(s)["quizzes_left"] == 1
+    assert "quizzes_left" in ag.SYSTEM
+
+
 # --- 물어야 할 목표 (#289) ---
 
 @pytest.fixture
