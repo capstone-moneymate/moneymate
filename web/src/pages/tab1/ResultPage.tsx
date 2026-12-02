@@ -6,16 +6,15 @@ import { Mate } from '@/components/Mate'
 import { labTopic } from '@/pages/lab/labData'
 import { reviewLabel, useReviewDate, withReview } from '@/lib/review'
 import { useLearnStore } from '@/store/learnStore'
-import type { AnswerResult, CardDetail } from '@/types/card'
+import type { CardDetail } from '@/types/card'
 import { Cheer } from '@/pages/tab1/Cheer'
 import { LessonTop } from '@/pages/tab1/LessonTop'
 import { GhostCard } from '@/pages/tab1/GhostCard'
 import { AiAnalysis } from '@/pages/tab1/steps/AiAnalysis'
-import { VerdictIcon } from '@/pages/tab1/steps/AnswerFeedback'
 
 /**
- * 결과 화면 (UI 시안 app.html 의 완료 화면): 마스코트와 완료 문구, 점수 세 칸(종합·개념 이해도·적용 판단),
- * 오늘 한 것, 지난번과 비교, AI 피드백. 방금 다 풀고 들어오면 '잘했어요!' 축하 화면이 잠깐 덮는다
+ * 결과 화면 (UI 시안 app.html 의 완료 화면): 마스코트와 완료 문구, 종합 점수(위에 크게)와 개념 이해도·적용 판단(아래 두 칸),
+ * 배운 개념 해시태그, 지난번과 비교, AI 피드백 (#328: "오늘 한 것" 목록은 뺐다). 방금 다 풀고 들어오면 '잘했어요!' 축하 화면이 잠깐 덮는다
  * → 분석 자료와 이어지는 카드(card.labTopic)는 그 자료로 이어 보기, 아니면 홈으로 (탭2를 켜면 13F·ETF로, 유형 3은 종목 상세로)
  * 이 카드를 이전에 끝까지 푼 적이 있으면 지난번과 이번을 나란히 보여 준다 (고스트 비교, 추가 구현 2-6)
  */
@@ -24,6 +23,7 @@ export const ResultPage = () => {
   const navigate = useNavigate()
   const { data: card } = useCard(cardId)
   const results = useLearnStore((s) => s.results[cardId])
+  const tutorTargets = useLearnStore((s) => s.targets[cardId])
   const review = useReviewDate()
   // 풀었던 내용 보기는 새로 푼 게 아니라서 비교하지 않는다. 방금 푼 기록이 없으면(새로고침) 부르지 않는다
   const ghost = useGhost(cardId, 'result', !review && !!results)
@@ -45,6 +45,8 @@ export const ResultPage = () => {
     )
   }
 
+  // 튜터 목표 개념이 있으면 그것, 튜터를 못 썼으면(개념 설명으로 대신) 개념 단계의 용어
+  const terms = tutorTargets?.length ? tutorTargets : learnedTerms(card)
   const values = Object.values(results)
   const coded = values.filter((r) => r.isCorrect !== null)
   const concept = coded.length
@@ -88,23 +90,30 @@ export const ResultPage = () => {
             </p>
           </div>
 
-          <dl className="mm-scores">
+          <dl className="mm-scores stack">
             <Score label="종합 점수" value={total} main />
             <Score label="개념 이해도" value={concept} />
             <Score label="적용 판단" value={judgement} />
           </dl>
 
-          <div className="mm-h-sec">
-            <h3>오늘 한 것</h3>
-          </div>
-          <ul className="mm-did">
-            {summaryLines(card, results).map((line) => (
-              <li key={line}>
-                <VerdictIcon ok />
-                <span>{line}</span>
-              </li>
-            ))}
-          </ul>
+          {/* 배운 개념만 해시태그로 (#328: "오늘 한 것" 목록 대신, 화면을 깔끔하게) */}
+          {terms.length > 0 && (
+            <>
+              <div className="mm-h-sec">
+                <h3>배운 개념</h3>
+              </div>
+              <ul className="flex flex-wrap gap-2" aria-label="배운 개념">
+                {terms.map((term) => (
+                  <li
+                    key={term}
+                    className="bg-blue-soft text-blue-ink rounded-full px-3.5 py-1.5 text-[15px] font-extrabold"
+                  >
+                    #{term}
+                  </li>
+                ))}
+              </ul>
+            </>
+          )}
 
           {ghost.data?.comparison && <GhostCard card={card} comparison={ghost.data.comparison} />}
 
@@ -154,27 +163,7 @@ const Score = ({
   )
 }
 
-/** 오늘 한 단계들을 한 줄씩 (카드 → 개념 → 퀴즈 → 인과 → 차트 → 판단) */
-const summaryLines = (card: CardDetail, results: Record<string, AnswerResult>) => {
-  const lines = [`오늘의 뉴스 확인 · ${card.title}`]
-  const terms = card.steps.flatMap((s) => (s.kind === 'concept' ? s.terms.map((t) => t.term) : []))
-  if (terms.length) lines.push(`개념 학습 완료 · ${terms.join(', ')}`)
-
-  const quizzes = card.steps.filter((s) => s.kind === 'quiz')
-  if (quizzes.length) {
-    const right = quizzes.filter((s) => results[s.id]?.isCorrect).length
-    lines.push(`간단 퀴즈 · ${quizzes.length}문제 중 ${right}개 정답`)
-  }
-  for (const s of card.steps) {
-    if (s.kind === 'causal_order') {
-      const labels = s.conceptIds.map((id) => s.items.find((i) => i.conceptId === id)?.label ?? id)
-      lines.push(`인과관계 · ${labels.join(' → ')}`)
-    }
-    if (s.kind === 'chart')
-      lines.push(`차트 읽기 · ${results[s.id]?.isCorrect ? '정답' : '해설 확인'}`)
-    // 풀었던 내용 보기에서 그날 판단해보기를 안 냈으면 결과가 없다
-    if (s.kind === 'judgement')
-      lines.push(results[s.id] ? '판단 시뮬레이션 완료' : '판단 시뮬레이션 · 풀지 않음')
-  }
-  return lines
-}
+/** 이 카드에서 배운 개념 (개념 단계의 용어, 겹치지 않게) */
+const learnedTerms = (card: CardDetail) => [
+  ...new Set(card.steps.flatMap((s) => (s.kind === 'concept' ? s.terms.map((t) => t.term) : []))),
+]
