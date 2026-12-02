@@ -214,6 +214,14 @@ class BankQuizMaker:
         key = key_for(s, concept, kind)
         with self.connect() as conn:
             rows = unseen(conn, s.user, key)
+        # 미리 돌리기(tutor/speculate.py): 지금 풀고 있는 문제는 답이 아직 기록되지 않아 "안 푼 문제"로 보인다. 같은 문제를 빼 둔다.
+        # 답이 기록된 뒤 unseen 이 빼는 것과 같게: 같은 줄, 문제 글이 같은 줄, (사례 분류) 지금 사례를 다 품은 줄
+        hold = getattr(s, "hold", None)
+        if hold is not None and (hold.concept, hold.kind) == (concept, kind):
+            held_id, held_stem = hold.extra.get("bank_id"), _stem(kind, hold.content)
+            held_cases = _case_set(hold.content) if kind == "사례 분류" else frozenset()
+            rows = [r for r in rows if r[0] != held_id and _stem(kind, r[1]) != held_stem
+                    and not (held_cases and held_cases <= _case_set(r[1]))]
         if kind == "사례 분류":   # 예전에 쌓인, 사례에 결론이 들어 있는 문제는 내지 않는다 (#324)
             rows = [r for r in rows if not qz.answer_in_case(r[1])]
         if rows:

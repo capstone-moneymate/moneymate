@@ -67,13 +67,22 @@ export const prefetchTutor = (cardId: string): void => {
   prefetched.set(key, { at: Date.now(), promise })
 }
 
-/** 미리 시작해 둔 세션이 있으면 가져가고(지운다), 없거나 그게 실패했으면 지금 시작한다 */
-const takeOrStartTutor = (cardId: string): Promise<TutorState> => {
+/**
+ * 미리 시작해 둔 세션이 있으면 가져가고(지운다), 없거나 그게 실패했으면 지금 시작한다.
+ * 가져간 뒤 상태(GET)를 한 번 부른다. 서버는 이것으로 "화면이 개념 단계에 들어왔다"를 알고, 사용자가 첫 문제를 푸는 동안
+ * 다음 문제를 미리 준비한다 (worker tutor/speculate.py). 카드뉴스만 보고 나간 세션에는 그 비용을 쓰지 않으려는 것이다.
+ * 응답은 쓰지 않고, 실패해도 그대로 간다 (그때는 답을 낸 뒤 전처럼 준비한다)
+ */
+const takeOrStartTutor = async (cardId: string): Promise<TutorState> => {
   const key = prefetchKey(cardId)
   const hit = prefetched.get(key)
   prefetched.delete(key)
-  if (!hit || Date.now() - hit.at >= PREFETCH_TTL_MS) return startTutor(cardId)
-  return hit.promise.catch(() => startTutor(cardId))
+  const state =
+    !hit || Date.now() - hit.at >= PREFETCH_TTL_MS
+      ? await startTutor(cardId)
+      : await hit.promise.catch(() => startTutor(cardId))
+  if (state.status === 'waiting') void fetchTutor(state.sessionId).catch(() => {})
+  return state
 }
 
 /** 세션의 지금 상태 (이벤트 전부). 화면이 필요할 때만 직접 부른다 */

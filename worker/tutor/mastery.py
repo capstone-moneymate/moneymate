@@ -1,6 +1,8 @@
 """튜터의 지식 상태 (사람1, #201 → #230). 튜터는 두 함수만 쓴다:
     get_mastery(user_id) -> {개념 이름: 알 확률}
     answer(user_id, quiz, response, correct, confidence, response_ms=, answer_changes=) -> 새 알 확률
+미리 돌리기(tutor/speculate.py)는 여기에 preview(user_id, quiz, correct, confidence) 를 더 쓴다: 기록하지 않고
+"그 답이 오면" 의 (새 알 확률, 그 뒤의 get_mastery 값)만 계산한다.
 
 DbMastery (실제): 사람2의 BKT(learner/state.py)로 알 확률을 고치고, 튜터 답을 concept_answers 에 남긴다.
     source='tutor', card_id, attempt_no. 사람2의 확신 점검과 고스트("개념 단계 N문제 필요")가 이 기록을 읽는다.
@@ -15,10 +17,11 @@ FakeMastery (DB 없는 테스트용): 갱신 규칙이 일부러 단순하다 (B
     맞힘 + 확신해요 → 0.97 (앎), 맞힘 + 애매해요 → 0.75 이상, 틀림 → 0.30 이하
 """
 import json
+import struct
 from dataclasses import dataclass, field
 from typing import Protocol
 
-from learner import state
+from learner import bkt, state
 from learner.schedule import normalize_confidence
 from tutor import quiz as qz
 
@@ -31,6 +34,9 @@ class Mastery(Protocol):
     def answer(self, user_id: str, quiz, response, correct: bool, confidence, *,
                response_ms: int | None = None, answer_changes: int | None = None,
                parts: list[bool] | None = None) -> float: ...
+
+    def preview(self, user_id: str, quiz, correct: bool, confidence,
+                parts: list[bool] | None = None) -> tuple[float, dict[str, float]]: ...
 
 
 @dataclass
@@ -55,6 +61,11 @@ class FakeMastery:
     def answer(self, user_id, quiz, response, correct, confidence, *, response_ms=None, answer_changes=None,
                parts=None) -> float:
         return self.update(user_id, quiz.concept, correct, confidence, quiz.guess_p)
+
+    def preview(self, user_id, quiz, correct, confidence, parts=None) -> tuple[float, dict[str, float]]:
+        after = FakeMastery({user_id: self.get_mastery(user_id)})   # 복사본에만 반영한다
+        p = after.update(user_id, quiz.concept, correct, confidence, quiz.guess_p)
+        return p, after.get_mastery(user_id)
 
 
 class DbMastery:
@@ -101,6 +112,31 @@ class DbMastery:
             self.conn.commit()
         return p
 
+    def preview(self, user_id, quiz, correct, confidence, parts=None) -> tuple[float, dict[str, float]]:
+        """그 답이 오면 어떻게 되는지만 계산한다 (미리 돌리기, tutor/speculate.py). DB 에 쓰지 않는다.
+        돌려주는 값: (answer 가 돌려줄 새 알 확률, 그 답을 기록한 뒤 get_mastery 가 돌려줄 값).
+        알 확률은 정답과 추측 확률로만 바뀐다 (learner/state.py _apply 의 1번과 같은 식). 확신은 복습 일정에만 쓰여서 여기서는 안 쓴다.
+        parts(사례 분류의 사례마다 맞았는지)가 있으면 answer 처럼 칸별 결과로 한 번에 고친다 (bkt.update_parts, #331).
+        user_concept_state.p_know 는 REAL(4바이트)이라 저장하면 값이 조금 깎이고, 읽는 방법에 따라 받는 값도 조금 다르다.
+        실제와 소수 끝자리까지 같게 하려고 두 가지를 맞춘다 (tests/test_tutor_speculate.py 가 실제 DB 로 확인한다):
+        - 고치기 전 값: _apply 처럼 REAL 칸을 그대로 읽는다 (기록이 없으면 처음 값을 REAL 로 바꾼 것)
+        - 고친 뒤 값: get_mastery 는 COALESCE 때문에 8바이트로 넓힌 값을 받는다. 4바이트로 깎은 값을 넣는다"""
+        m = self.get_mastery(user_id)
+        row = self.conn.execute(
+            """SELECT COALESCE(s.p_know, %s::real)
+                 FROM concept_nodes n
+                 LEFT JOIN user_concept_state s ON s.node_id = n.id AND s.user_id = %s::uuid
+                WHERE n.label = %s""",
+            (bkt.DEFAULT.p_init, user_id, quiz.concept)).fetchone()
+        if row is None:
+            raise state.UnknownConcept(quiz.concept)
+        if parts:
+            p = bkt.update_parts(float(row[0]), parts, qz.part_guess(quiz))
+        else:
+            p = bkt.update(float(row[0]), bool(correct), quiz.guess_p)
+        m[quiz.concept] = struct.unpack("f", struct.pack("f", p))[0]
+        return p, m
+
 
 
 class ShortConnMastery:
@@ -123,3 +159,7 @@ class ShortConnMastery:
             m._attempt = self._attempt
             return m.answer(user_id, quiz, response, correct, confidence, response_ms=response_ms,
                             answer_changes=answer_changes, parts=parts)
+
+    def preview(self, user_id, quiz, correct, confidence, parts=None) -> tuple[float, dict[str, float]]:
+        with self.connect() as conn:
+            return DbMastery(conn, self.card_id, commit=False).preview(user_id, quiz, correct, confidence, parts)
