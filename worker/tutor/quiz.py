@@ -8,7 +8,10 @@
 | A | O/X | 빠른 확인 | 1/2 |
 | B 칩을 칸에 넣기 | 칩 빈칸 | 문장 속 쓰임 | 1 / (칩 c 개에서 빈칸 b 개를 순서대로 고르는 수) = (c-b)!/c! (4·2 → 8%) |
 | B | 짝 맞추기 | 여러 용어 구분 | 1 / n! (3쌍 → 17%) |
-| B | 사례 분류 | 상황에 적용 | 1 / 바구니 수^사례 수 (4·2 → 6%) |
+| B | 사례 분류 | 상황에 적용 | 1 / 바구니 수^사례 수 (3·2 → 13%) |
+
+사례 분류는 사례 3개 (#323): 4개면 모바일 한 화면에 사례와 칩이 다 들어가지 않아 스크롤해야 했다. 은행에 쌓인 4개 문제는
+꺼낼 때 fit_cases 가 하나를 빼 3개로 맞춘다.
 
 주의: 용어 뜻처럼 "정답"이 정의인 문제는 코드가 맞는지 계산할 수 없다. 개념 지도의 설명(desc)을 근거로 주고,
 코드는 모양(보기 수, 정답 번호 범위, 보기 중복, 금지 표현)만 확인한다.
@@ -48,6 +51,7 @@ KINDS = {
     "사례 분류": {"screen": "B", "checks": "상황에 적용"},
 }
 BLANK = "___"
+CASES = 3   # 사례 분류의 사례 수 (#323)
 # 출제 모델. 칩 빈칸만 Sonnet (#234): 2026-11-24 Haiku 는 내용 검사를 붙여도 10개 중 4개만 나왔고 그중 2개가 틀렸다
 # ("[영업이익]은 매출에서 [매출원가]를 뺀 값" 은 매출총이익). Sonnet 은 10개 중 9개가 나왔고 9개 모두 맞았다. 나머지 종류는
 # Haiku 로 검사 전부터 틀린 퀴즈가 없거나(용어 뜻·사례 분류) 검사 뒤 없었다(틀린 설명).
@@ -115,7 +119,7 @@ HOW = {
            "포함 관계를 바꾸기). 정의를 그대로 옮긴 문장만 쓰지 말고, 쓰임이나 다른 개념과의 차이를 묻는 문장도 쓴다.",
     "칩 빈칸": f"개념이 쓰이는 짧은 문장에 빈칸 {BLANK} 를 2개 두고, 칩 4개 중 빈칸에 들어갈 것을 순서대로 고르게 한다. answers 는 빈칸 순서대로 들어갈 칩의 글자 그대로 (번호가 아니다).",
     "짝 맞추기": "<terms> 의 용어마다 짧은 뜻을 같은 순서로 하나씩 쓴다. 화면이 뜻을 섞어서 보여 준다.",
-    "사례 분류": "바구니 2개(예: 이 개념에 해당 / 해당 안 함)와 짧은 사례 4개. basket 은 사례가 들어갈 바구니 번호. 두 바구니 모두 한 번 이상 쓴다.",
+    "사례 분류": "바구니 2개(예: 이 개념에 해당 / 해당 안 함)와 짧은 사례 3개(사례마다 한 문장, 40자 안팎. 모바일 한 화면에 들어가게). basket 은 사례가 들어갈 바구니 번호. 두 바구니 모두 한 번 이상 쓴다.",
 }
 
 
@@ -221,8 +225,8 @@ def to_quiz(kind: str, concept: str, data: dict, pair: list[str] | None = None,
         content, key = {"terms": terms, "meanings": data["meanings"]}, list(range(len(terms)))
     elif kind == "사례 분류":
         baskets, cases = data["baskets"], data["cases"]
-        if len(baskets) != 2 or len(cases) != 4:
-            raise QuizError("바구니 2개, 사례 4개여야 해요")
+        if len(baskets) != 2 or len(cases) != CASES:
+            raise QuizError(f"바구니 2개, 사례 {CASES}개여야 해요")
         used = [c["basket"] for c in cases]
         if not all(0 <= b < 2 for b in used) or len(set(used)) != 2:
             raise QuizError(f"사례의 바구니 번호가 잘못됐거나 한쪽만 써요: {used}")
@@ -230,6 +234,23 @@ def to_quiz(kind: str, concept: str, data: dict, pair: list[str] | None = None,
     else:
         raise QuizError(f"모르는 퀴즈 종류: {kind}")
     return Quiz(kind, concept, content, key, expl, guess_probability(kind, content))
+
+
+def fit_cases(q: Quiz, rng: random.Random) -> Quiz:
+    """은행에 쌓인 사례 4개짜리 사례 분류를 사례 CASES 개로 줄인다 (#323). 두 바구니가 모두 남도록 뺄 사례를 고른다.
+    다른 종류나 이미 CASES 개 이하면 그대로."""
+    cases = q.content.get("cases") if q.kind == "사례 분류" else None
+    if not cases or len(cases) <= CASES:
+        return q
+    keep = list(range(len(cases)))
+    while len(keep) > CASES:
+        # 뺄 수 있는 사례: 빼도 두 바구니가 모두 남는 것
+        can = [i for i in keep if len({q.key[j] for j in keep if j != i}) == 2]
+        keep.remove(rng.choice(can))
+    c = dict(q.content)
+    c["cases"] = [cases[i] for i in keep]
+    return Quiz(q.kind, q.concept, c, [q.key[i] for i in keep], q.explanation,
+                guess_probability(q.kind, c), dict(q.extra))
 
 
 def shuffle(q: Quiz, rng: random.Random) -> Quiz:

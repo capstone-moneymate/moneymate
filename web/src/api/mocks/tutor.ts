@@ -111,13 +111,12 @@ const SCRIPT: { quiz: TutorQuizEvent; key: number | number[]; explanation: strin
         cases: [
           '사들인 자기 주식을 없앴다',
           '사들인 자기 주식을 금고에 보관했다',
-          '자사주를 매입한 뒤 모두 소각했다',
           '현금 배당을 했다',
         ],
       },
-      guess_p: 0.063,
+      guess_p: 0.125,
     },
-    key: [0, 1, 0, 1],
+    key: [0, 1, 1],
     explanation: '없앤 경우만 발행주식 총수가 줄어요. 보관한 자사주는 그대로 남아 있어요.',
   },
 ]

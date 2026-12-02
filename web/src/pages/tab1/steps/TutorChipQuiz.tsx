@@ -159,10 +159,11 @@ export const TutorChipQuiz = (props: ChipQuizProps) => {
         </ul>
       )}
       {props.kind === '사례 분류' && (
-        <ul className="flex flex-col gap-3">
+        // 사례 3개와 칩이 한 화면(390×844)에 스크롤 없이 들어가게 짝 맞추기보다 촘촘하게 (#323)
+        <ul className="flex flex-col gap-2">
           {props.content.cases.map((text, i) => (
-            <li key={text} className="bg-mist rounded-2xl px-4 py-3">
-              <p className="mb-2 leading-relaxed font-semibold">{text}</p>
+            <li key={text} className="bg-mist rounded-2xl px-4 py-2.5">
+              <p className="mb-1.5 text-[15px] leading-snug font-semibold">{text}</p>
               {slot(i, '어느 쪽?', true)}
             </li>
           ))}
@@ -170,7 +171,10 @@ export const TutorChipQuiz = (props: ChipQuizProps) => {
       )}
 
       {!graded && (
-        <div className="mt-3.5 flex flex-wrap gap-2" aria-label="넣을 칩">
+        <div
+          className={reusable ? 'mt-2.5 grid grid-cols-2 gap-2' : 'mt-3.5 flex flex-wrap gap-2'}
+          aria-label="넣을 칩"
+        >
           {chips.map((c) => {
             const used = !reusable && filled.includes(c.value)
             return (

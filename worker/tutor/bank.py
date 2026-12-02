@@ -115,13 +115,23 @@ def bank_texts(conn, key: Key) -> list[str]:
     return [qz.problem_text(key.kind, c) for _, c in _usable_rows(conn, key)]
 
 
-def answered_texts(conn, user_id: str, key: Key) -> list[str]:
-    """그 사용자가 이 개념·종류에서 이미 푼 문제 글 (은행 문제든 그 자리에서 만든 문제든, 튜터든 복습이든)."""
+def _answered(conn, user_id: str, key: Key) -> list[dict]:
+    """그 사용자가 이 개념·종류에서 이미 푼 문제의 화면 내용 (은행 문제든 그 자리에서 만든 문제든, 튜터든 복습이든)."""
     rows = conn.execute(
         """SELECT a.quiz FROM concept_answers a JOIN concept_nodes n ON n.id = a.node_id
            WHERE a.user_id = %s::uuid AND n.label = %s AND a.quiz_kind = %s AND a.quiz IS NOT NULL ORDER BY a.id""",
         (user_id, key.concept, key.kind)).fetchall()
-    return [qz.problem_text(key.kind, r[0]) for r in rows if isinstance(r[0], dict)]
+    return [r[0] for r in rows if isinstance(r[0], dict)]
+
+
+def answered_texts(conn, user_id: str, key: Key) -> list[str]:
+    """그 사용자가 이 개념·종류에서 이미 푼 문제 글."""
+    return [qz.problem_text(key.kind, c) for c in _answered(conn, user_id, key)]
+
+
+def _case_set(content: dict) -> frozenset[str]:
+    """사례 분류의 사례 글 묶음 (정리한 글자, 순서 무시)."""
+    return frozenset(qz.stem_key(c) for c in content.get("cases") or [])
 
 
 def insert(conn, q: qz.Quiz, key: Key) -> int:
@@ -153,8 +163,12 @@ def usable(conn, key: Key) -> int:
 
 def unseen(conn, user_id: str, key: Key) -> list[tuple]:
     """그 사용자가 아직 안 푼 문제: (id, content, answer_key, explanation, guess_p) 목록, id 순.
-    번호가 달라도 이미 푼 문제와 문제 글이 같으면 뺀다 (#316)."""
-    done = {qz.stem_key(t) for t in answered_texts(conn, user_id, key)}
+    번호가 달라도 이미 푼 문제와 문제 글이 같으면 뺀다 (#316).
+    사례 분류는 푼 사례 묶음이 은행 줄의 사례 안에 다 들어 있어도 뺀다: 예전 사례 4개 줄은 꺼낼 때 3개로 줄여 내므로(#323)
+    기록에는 보여 준 3개만 남아 문제 글이 같지 않다. 그러면 같은 3개를 품은 다른 줄이 다시 나올 수 있었다 (#332 리뷰)."""
+    answered = _answered(conn, user_id, key)
+    done = {qz.stem_key(qz.problem_text(key.kind, c)) for c in answered}
+    done_cases = [s for s in map(_case_set, answered) if s] if key.kind == "사례 분류" else []
     rows = conn.execute(
         """SELECT b.id, b.content, b.answer_key, b.explanation, b.guess_p
            FROM quiz_bank b JOIN concept_nodes n ON n.id = b.node_id
@@ -163,7 +177,8 @@ def unseen(conn, user_id: str, key: Key) -> list[tuple]:
                              WHERE a.user_id = %s::uuid AND a.bank_quiz_id = b.id)
            ORDER BY b.id""",
         (key.concept, key.kind, key.variant, desc_hash(key.desc), user_id)).fetchall()
-    return [r for r in rows if _stem(key.kind, r[1]) not in done]
+    return [r for r in rows if _stem(key.kind, r[1]) not in done
+            and not any(s <= _case_set(r[1]) for s in done_cases)]
 
 
 # --- 미리 채우기의 비용 여유 ---
@@ -199,7 +214,8 @@ class BankQuizMaker:
             rows = unseen(conn, s.user, key)
         if rows:
             bank_id, content, answer_key, explanation, guess_p = self.rng.choice(rows)
-            q = qz.shuffle(qz.Quiz(kind, concept, content, answer_key, explanation, guess_p), self.rng)
+            q = qz.Quiz(kind, concept, content, answer_key, explanation, guess_p)
+            q = qz.shuffle(qz.fit_cases(q, self.rng), self.rng)   # 예전 사례 4개 문제는 3개로 (#323)
             q.extra["bank_id"] = bank_id
             # 마지막 안 푼 문제를 꺼냈다 (문제 글이 같은 것은 하나로 센다): 다음 것을 뒤에서 만들어 둔다
             if len({_stem(kind, r[1]) for r in rows}) == 1:
