@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link } from 'react-router'
 import { Mate } from '@/components/Mate'
 import { withReview } from '@/lib/review'
@@ -54,6 +54,11 @@ export const StudyCalendar = ({ days, streakDays }: StudyCalendarProps) => {
   const byDate = useMemo(() => new Map(days.map((d) => [d.date, d.cards])), [days])
   const [month, setMonth] = useState(thisMonth)
   const [selected, setSelected] = useState<string | null>(null)
+  // 날짜를 누르면 그날 푼 카드뉴스 목록이 보이게 화면을 내린다 (#330. 목록이 달력 아래라 안 보였다)
+  const listRef = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (selected) listRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+  }, [selected])
 
   const isThisMonth = month === thisMonth
   const canGoBack = month > shiftMonth(thisMonth, -MAX_MONTHS_BACK)
@@ -89,7 +94,7 @@ export const StudyCalendar = ({ days, streakDays }: StudyCalendarProps) => {
         onNext={isThisMonth ? undefined : () => go(shiftMonth(month, 1))}
       />
 
-      <div className="mt-3">
+      <div className="mt-3 scroll-mt-3" ref={listRef}>
         {selected ? (
           <DayCards date={selected} cards={selectedCards} onClose={() => setSelected(null)} />
         ) : studiedDays === 0 && !isThisMonth ? (
