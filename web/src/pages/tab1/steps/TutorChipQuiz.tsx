@@ -1,11 +1,12 @@
 import { useState } from 'react'
 import { useAnswerMeter } from '@/lib/answerMeter'
-import type { AnswerMeta, Confidence } from '@/types/card'
+import type { Confidence } from '@/types/card'
 import type {
   ChipBlankContent,
   MatchContent,
   SortContent,
   TutorChipKind,
+  TutorAnswerMeta,
   TutorGradedEvent,
 } from '@/types/tutor'
 import { StepFrame } from '@/pages/tab1/steps/StepFrame'
@@ -18,7 +19,7 @@ type ChipQuizProps = {
   graded?: TutorGradedEvent
   pending: boolean
   error: string | null
-  onSubmit: (answer: number[], meta: AnswerMeta) => void
+  onSubmit: (answer: number[], meta: TutorAnswerMeta) => void
   onNext: () => void
 } & (
   | { kind: '칩 빈칸'; content: ChipBlankContent }
@@ -54,7 +55,9 @@ const shuffled = <T,>(xs: T[]): T[] => {
  * 개념 단계 화면 B: 칩을 칸에 넣기 (칩 빈칸, 짝 맞추기, 사례 분류).
  * 칸을 누르면 고른 칸이 되고(처음엔 첫 빈칸), 아래 칩을 누르면 그 칸에 들어가고 다음 빈칸으로 넘어간다.
  * 채워진 칸을 다시 누르면 비운다. 칩 빈칸·짝 맞추기는 칩을 한 번만, 사례 분류는 바구니를 여러 번 쓴다.
- * 칸을 다 채우면 [헷갈려요]/[확실해요]로 낸다. 답은 칸 순서대로 칩 번호
+ * 칸을 다 채우면 [헷갈려요]/[확실해요]로 낸다. 답은 칸 순서대로 칩 번호.
+ * 사례 분류는 사례마다 확신을 받는다 (#331): 사례 옆 [헷갈려요]를 눌러 두고(안 누르면 확실) [정답 확인]으로 낸다.
+ * 채점 뒤에는 사례마다 맞음·틀림과 "왜 이 바구니인지"(notes, 예전 문제는 없음)를 사례 아래에 보여 준다
  */
 export const TutorChipQuiz = (props: ChipQuizProps) => {
   const { kind, badge, concept, graded, pending, error, onSubmit, onNext } = props
@@ -77,6 +80,7 @@ export const TutorChipQuiz = (props: ChipQuizProps) => {
 
   const [filled, setFilled] = useState<(number | null)[]>(() => Array(slotCount).fill(null))
   const [active, setActive] = useState<number | null>(0)
+  const [unsure, setUnsure] = useState<boolean[]>(() => Array(slotCount).fill(false))
   const meter = useAnswerMeter()
   const key = Array.isArray(graded?.key) ? graded.key : null
   const locked = !!graded || pending
@@ -109,9 +113,23 @@ export const TutorChipQuiz = (props: ChipQuizProps) => {
     setActive(i)
   }
 
+  const ready = filled.every((v) => v !== null)
   const check = (confidence: Confidence) => {
-    if (filled.every((v) => v !== null)) onSubmit(filled as number[], meter.read(confidence))
+    if (ready) onSubmit(filled as number[], meter.read(confidence))
   }
+  // 사례 분류: 사례마다 확신. 문제 전체 확신은 하나라도 헷갈리면 헷갈려요 (서버는 사례별 확신을 묶어 다시 정한다)
+  const checkSort = () => {
+    if (!ready || pending) return
+    const caseConfidence = unsure.map((u): Confidence => (u ? 1 : 2))
+    onSubmit(filled as number[], {
+      ...meter.read(unsure.some(Boolean) ? 1 : 2),
+      caseConfidence,
+    })
+  }
+  const toggleUnsure = (i: number) => {
+    if (!locked) setUnsure(unsure.map((u, j) => (j === i ? !u : u)))
+  }
+  const notes = graded?.notes
 
   const slot = (i: number, placeholder: string, wide = false) => (
     <Slot
@@ -131,11 +149,10 @@ export const TutorChipQuiz = (props: ChipQuizProps) => {
     <StepFrame
       badge={badge}
       heading={heading}
-      buttonLabel="계속하기"
-      onButton={onNext}
-      confidence={
-        graded ? undefined : { disabled: filled.some((v) => v === null) || pending, onPick: check }
-      }
+      buttonLabel={reusable && !graded ? '정답 확인' : '계속하기'}
+      buttonDisabled={reusable && !graded && (!ready || pending)}
+      onButton={reusable && !graded ? checkSort : onNext}
+      confidence={graded || reusable ? undefined : { disabled: !ready || pending, onPick: check }}
       feedback={graded ? { result: tutorResult(graded) } : undefined}
     >
       {props.kind === '칩 빈칸' && (
@@ -159,18 +176,44 @@ export const TutorChipQuiz = (props: ChipQuizProps) => {
         </ul>
       )}
       {props.kind === '사례 분류' && (
-        <ul className="flex flex-col gap-3">
+        // 사례 3개와 칩이 한 화면(390×844)에 스크롤 없이 들어가게 짝 맞추기보다 촘촘하게 (#323)
+        <ul className="flex flex-col gap-2">
           {props.content.cases.map((text, i) => (
-            <li key={text} className="bg-mist rounded-2xl px-4 py-3">
-              <p className="mb-2 leading-relaxed font-semibold">{text}</p>
-              {slot(i, '어느 쪽?', true)}
+            <li key={text} className="bg-mist rounded-2xl px-4 py-2.5">
+              <p className="mb-1.5 text-[15px] leading-snug font-semibold">{text}</p>
+              {/* 사례 옆 [헷갈려요]: 사례마다 확신 (#331). 칸과 한 줄이라 높이가 늘지 않는다 */}
+              <div className="flex items-start gap-2">
+                <div className="min-w-0 flex-1">{slot(i, '어느 쪽?', true)}</div>
+                {!graded && (
+                  <button
+                    type="button"
+                    disabled={locked}
+                    onClick={() => toggleUnsure(i)}
+                    aria-pressed={unsure[i]}
+                    aria-label={`${i + 1}번 사례 헷갈려요 ${unsure[i] ? '표시함' : '표시 안 함'}`}
+                    className={`min-h-10 shrink-0 rounded-[11px] border-2 px-2.5 text-[13px] font-extrabold transition ${
+                      unsure[i]
+                        ? 'border-blue bg-blue-soft text-blue-ink'
+                        : 'border-line text-sub bg-white'
+                    }`}
+                  >
+                    헷갈려요
+                  </button>
+                )}
+              </div>
+              {notes?.[i] && (
+                <p className="text-sub mt-1.5 text-[13px] leading-snug font-semibold">{notes[i]}</p>
+              )}
             </li>
           ))}
         </ul>
       )}
 
       {!graded && (
-        <div className="mt-3.5 flex flex-wrap gap-2" aria-label="넣을 칩">
+        <div
+          className={reusable ? 'mt-2.5 grid grid-cols-2 gap-2' : 'mt-3.5 flex flex-wrap gap-2'}
+          aria-label="넣을 칩"
+        >
           {chips.map((c) => {
             const used = !reusable && filled.includes(c.value)
             return (

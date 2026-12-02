@@ -8,7 +8,14 @@
 | A | O/X | 빠른 확인 | 1/2 |
 | B 칩을 칸에 넣기 | 칩 빈칸 | 문장 속 쓰임 | 1 / (칩 c 개에서 빈칸 b 개를 순서대로 고르는 수) = (c-b)!/c! (4·2 → 8%) |
 | B | 짝 맞추기 | 여러 용어 구분 | 1 / n! (3쌍 → 17%) |
-| B | 사례 분류 | 상황에 적용 | 1 / 바구니 수^사례 수 (4·2 → 6%) |
+| B | 사례 분류 | 상황에 적용 | 1 / 바구니 수^사례 수 (3·2 → 13%) |
+
+사례 분류는 사례 3개 (#323): 4개면 모바일 한 화면에 사례와 칩이 다 들어가지 않아 스크롤해야 했다. 은행에 쌓인 4개 문제는
+꺼낼 때 fit_cases 가 하나를 빼 3개로 맞춘다.
+
+사례 분류는 사례마다 본다 (#331): 출제가 사례마다 이유(why) 한 줄을 같이 써서 Quiz.notes 에 둔다 (사례 순서, 섞어도 따라간다).
+채점 뒤 화면은 사례마다 맞았는지(grade_parts)와 이유를 보여 주고, 확신도 사례마다 받는다 (combine_confidence 로 묶어 복습 일정에).
+알 확률(BKT)은 사례별 결과를 모아 한 번 반영한다 (learner.bkt.update_parts). 문제 전체 정답(grade)은 그대로 "전부 맞힘"이다.
 
 주의: 용어 뜻처럼 "정답"이 정의인 문제는 코드가 맞는지 계산할 수 없다. 개념 지도의 설명(desc)을 근거로 주고,
 코드는 모양(보기 수, 정답 번호 범위, 보기 중복, 금지 표현)만 확인한다.
@@ -48,6 +55,7 @@ KINDS = {
     "사례 분류": {"screen": "B", "checks": "상황에 적용"},
 }
 BLANK = "___"
+CASES = 3   # 사례 분류의 사례 수 (#323)
 # 출제 모델. 칩 빈칸만 Sonnet (#234): 2026-11-24 Haiku 는 내용 검사를 붙여도 10개 중 4개만 나왔고 그중 2개가 틀렸다
 # ("[영업이익]은 매출에서 [매출원가]를 뺀 값" 은 매출총이익). Sonnet 은 10개 중 9개가 나왔고 9개 모두 맞았다. 나머지 종류는
 # Haiku 로 검사 전부터 틀린 퀴즈가 없거나(용어 뜻·사례 분류) 검사 뒤 없었다(틀린 설명).
@@ -67,6 +75,7 @@ class Quiz:
     explanation: str          # 답한 뒤 보여 주는 해설
     guess_p: float = 0.0      # 찍어서 맞힐 확률 (코드 계산, BKT 추측 확률로 넘긴다)
     extra: dict = field(default_factory=dict)
+    notes: list[str] | None = None   # 사례 분류: 사례마다 "왜 이 바구니인지" (사례 순서). 서버만 보고 채점 뒤 보여 준다 (#331)
 
 
 # --- 찍어서 맞힐 확률 ---
@@ -103,7 +112,7 @@ SCHEMAS = {
                    "answers": {"type": "array", "items": S}, "explanation": S}),   # 번호가 아니라 칩 글자 (#231)
     "짝 맞추기": _obj({"meanings": {"type": "array", "items": S}, "explanation": S}),
     "사례 분류": _obj({"baskets": {"type": "array", "items": S},
-                    "cases": {"type": "array", "items": _obj({"text": S, "basket": I})}, "explanation": S}),
+                    "cases": {"type": "array", "items": _obj({"text": S, "basket": I, "why": S})}, "explanation": S}),
 }
 
 HOW = {
@@ -115,7 +124,7 @@ HOW = {
            "포함 관계를 바꾸기). 정의를 그대로 옮긴 문장만 쓰지 말고, 쓰임이나 다른 개념과의 차이를 묻는 문장도 쓴다.",
     "칩 빈칸": f"개념이 쓰이는 짧은 문장에 빈칸 {BLANK} 를 2개 두고, 칩 4개 중 빈칸에 들어갈 것을 순서대로 고르게 한다. answers 는 빈칸 순서대로 들어갈 칩의 글자 그대로 (번호가 아니다).",
     "짝 맞추기": "<terms> 의 용어마다 짧은 뜻을 같은 순서로 하나씩 쓴다. 화면이 뜻을 섞어서 보여 준다.",
-    "사례 분류": "바구니 2개(예: 이 개념에 해당 / 해당 안 함)와 짧은 사례 4개. basket 은 사례가 들어갈 바구니 번호. 두 바구니 모두 한 번 이상 쓴다.",
+    "사례 분류": "바구니 2개(예: 이 개념에 해당 / 해당 안 함)와 짧은 사례 3개(사례마다 한 문장, 40자 안팎. 모바일 한 화면에 들어가게). 사례는 상황만 쓴다: 바구니 이름이나 '해당한다·아니다·~로 본다' 같은 결론을 사례 문장에 쓰지 않는다 (예: 'C회사가 사들여 금고에 보관 중인 자기주식 50만 주'). basket 은 사례가 들어갈 바구니 번호. 두 바구니 모두 한 번 이상 쓴다. why 는 그 사례가 왜 그 바구니인지 한 문장(50자 안팎, 해요체). 결론만 다시 말하지 말고 개념의 어느 조건에 맞거나 어긋나는지 쓴다 (예: '회사가 다시 사들인 주식이라 유통 주식에서 빠져요').",
 }
 
 
@@ -172,6 +181,26 @@ def stem_key(text: str) -> str:
     return re.sub(r"[\W_]+", "", text or "")
 
 
+# 사례 분류 사례가 판단으로 끝나면 답이 보인다 (#324). 예: "…는 발행주식 총수에 해당한다."
+# 상황 문장("…를 소각했다", "…를 금고에 보관 중이다")은 걸리지 않게 판단 말만 모은다
+_VERDICT_END = re.compile(
+    r"(해당(한다|된다|하지않는다|되지않는다|안된다|하는것이다)|속(한다|하지않는다)|포함(된다|되지않는다)"
+    r"|(으로|로)(본다|봐야한다|볼수있다)|에(들어간다|들어가지않는다|서빠진다)|나타낸다|아니다)$")
+# 바구니 이름 끝의 판단 말 (해당함 → 해당)
+_BASKET_TAIL = re.compile(r"(함|됨|임|한다|된다|이다)$")
+
+
+def answer_in_case(content: dict) -> str | None:
+    """사례 분류에서 답이 보이는 사례: 판단으로 끝나거나 바구니 이름(끝 판단 말을 뗀 3글자 이상)이 들어 있다.
+    걸린 첫 사례 글, 없으면 None (#324)."""
+    names = [n for n in (_BASKET_TAIL.sub("", stem_key(b)) for b in content.get("baskets") or []) if len(n) >= 3]
+    for case in content.get("cases") or []:
+        k = stem_key(case)
+        if _VERDICT_END.search(k) or any(n in k for n in names):
+            return case
+    return None
+
+
 # --- 모양 검사 → Quiz ---
 
 def to_quiz(kind: str, concept: str, data: dict, pair: list[str] | None = None,
@@ -222,15 +251,45 @@ def to_quiz(kind: str, concept: str, data: dict, pair: list[str] | None = None,
         content, key = {"terms": terms, "meanings": data["meanings"]}, list(range(len(terms)))
     elif kind == "사례 분류":
         baskets, cases = data["baskets"], data["cases"]
-        if len(baskets) != 2 or len(cases) != 4:
-            raise QuizError("바구니 2개, 사례 4개여야 해요")
+        if len(baskets) != 2 or len(cases) != CASES:
+            raise QuizError(f"바구니 2개, 사례 {CASES}개여야 해요")
         used = [c["basket"] for c in cases]
         if not all(0 <= b < 2 for b in used) or len(set(used)) != 2:
             raise QuizError(f"사례의 바구니 번호가 잘못됐거나 한쪽만 써요: {used}")
         content, key = {"baskets": baskets, "cases": [c["text"] for c in cases]}, used
+        if bad := answer_in_case(content):
+            raise QuizError(f"사례에 결론이 들어 있어요. 상황만 써요: {bad}")
+        notes = [str(c.get("why") or "").strip() for c in cases]
+        if not all(notes):
+            raise QuizError("사례마다 이유(why)를 써야 해요")
+        return Quiz(kind, concept, content, key, expl, guess_probability(kind, content), notes=notes)
     else:
         raise QuizError(f"모르는 퀴즈 종류: {kind}")
     return Quiz(kind, concept, content, key, expl, guess_probability(kind, content))
+
+
+def fit_cases(q: Quiz, rng: random.Random) -> Quiz:
+    """은행에 쌓인 사례 4개짜리 사례 분류를 사례 CASES 개로 줄인다 (#323). 두 바구니가 모두 남도록 뺄 사례를 고른다.
+    다른 종류나 이미 CASES 개 이하면 그대로."""
+    cases = q.content.get("cases") if q.kind == "사례 분류" else None
+    if not cases or len(cases) <= CASES:
+        return q
+    keep = list(range(len(cases)))
+    while len(keep) > CASES:
+        # 뺄 수 있는 사례: 빼도 두 바구니가 모두 남는 것
+        can = [i for i in keep if len({q.key[j] for j in keep if j != i}) == 2]
+        keep.remove(rng.choice(can))
+    c = dict(q.content)
+    c["cases"] = [cases[i] for i in keep]
+    return Quiz(q.kind, q.concept, c, [q.key[i] for i in keep], q.explanation,
+                guess_probability(q.kind, c), dict(q.extra), _pick(q.notes, keep))
+
+
+def _pick(notes: list[str] | None, order: list[int]) -> list[str] | None:
+    """사례 이유를 사례와 같은 순서로 (없거나 수가 맞지 않으면 None: 예전 문제는 이유가 없다)."""
+    if not notes or len(notes) <= max(order, default=-1):
+        return None
+    return [notes[i] for i in order]
 
 
 def shuffle(q: Quiz, rng: random.Random) -> Quiz:
@@ -251,6 +310,7 @@ def shuffle(q: Quiz, rng: random.Random) -> Quiz:
     elif q.kind == "사례 분류":
         o = order(len(c["cases"]))
         c["cases"], key = [q.content["cases"][i] for i in o], [q.key[i] for i in o]
+        return Quiz(q.kind, q.concept, c, key, q.explanation, q.guess_p, dict(q.extra), _pick(q.notes, o))
     else:
         return q
     return Quiz(q.kind, q.concept, c, key, q.explanation, q.guess_p, dict(q.extra))
@@ -307,6 +367,9 @@ def claims(q: Quiz) -> list[tuple[str, bool]]:
     elif q.kind == "사례 분류":
         out = [(f"'{t}' → {basket}", b == k) for t, k in zip(c["cases"], q.key, strict=True)
                for b, basket in enumerate(c["baskets"])]
+        # 사례 이유도 참이어야 한다 (바구니는 맞는데 이유가 틀린 사례를 거른다, #331)
+        out += [(f"'{t}' 가 {c['baskets'][k]} 인 이유: {why}", True)
+                for t, k, why in zip(c["cases"], q.key, q.notes or [], strict=False)]
     elif q.kind == "O/X":
         out = [(c["statement"], q.key == 0)]
     else:
@@ -348,6 +411,33 @@ def grade(quiz: Quiz, answer) -> bool:
     """사용자 답이 정답인가. 보기 고르기는 번호, 칩 빈칸은 빈칸 순서대로 칩 번호,
     짝 맞추기는 용어 순서대로 뜻 번호(원래 순서 기준), 사례 분류는 사례 순서대로 바구니 번호."""
     return answer == quiz.key
+
+
+def grade_parts(quiz: Quiz, answer) -> list[bool] | None:
+    """사례 분류: 사례마다 맞았는가 (사례 순서). 다른 종류이거나 답 모양이 맞지 않으면 None (#331)."""
+    if quiz.kind != "사례 분류" or not isinstance(answer, list) or len(answer) != len(quiz.key):
+        return None
+    return [a == k for a, k in zip(answer, quiz.key, strict=True)]
+
+
+def part_guess(quiz: Quiz) -> float:
+    """사례 하나를 찍어서 맞힐 확률 = 1 / 바구니 수 (사례 분류만 뜻이 있다)."""
+    return 1 / len(quiz.content["baskets"])
+
+
+SURE_N, UNSURE_N = 2, 1   # 확신 숫자 (API 와 같다: 1 헷갈려요, 2 확실해요)
+
+
+def combine_confidence(parts: list[bool], confidences: list) -> int | None:
+    """사례별 확신을 복습 일정(FSRS)에 넘길 확신 하나로 묶는다 (#331).
+    틀린 사례 중 확실해요가 있으면 확실해요 (= 확실한데 틀림, 복습 맨 앞). 아니면 하나라도 헷갈려요면 헷갈려요, 모두 확실해요면 확실해요.
+    확신이 사례 수와 맞지 않으면 None (부르는 쪽이 문제 전체 확신을 쓴다)."""
+    if len(confidences) != len(parts):
+        return None
+    sure = [c == SURE_N for c in confidences]
+    if any(s and not ok for s, ok in zip(sure, parts, strict=True)):
+        return SURE_N
+    return SURE_N if all(sure) else UNSURE_N
 
 
 def generate(kind: str, concept: str, desc: str, pair: list[str] | None = None,

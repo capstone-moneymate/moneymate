@@ -238,3 +238,11 @@ def test_calibration_report_splits_recent_and_earlier(conn):
     assert r["recent"]["bias"] == pytest.approx(0.0)         # 확실해요 8/10 - 정답 8/10: 과신이 줄었다
     assert r["earlier"]["illusion"] == 1.0 and r["recent"]["illusion"] == 0.0
     assert r["sure_wrong_concepts"] == [profit]
+
+
+def test_update_with_parts_uses_case_results(conn):
+    # 사례 분류 (#331): 사례별 결과로 한 번 고친다 (손계산 test_bkt). 전체 정답은 False 지만 0.25 → 0.3421 로 오른다
+    user, eps, _, _ = _names()
+    _node(conn, eps)
+    p = state.update(conn, user, eps, False, 1 / 8, parts=[True, True, False], part_guess=0.5)
+    assert p == pytest.approx(0.3421, abs=1e-4)

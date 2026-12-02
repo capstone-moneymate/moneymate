@@ -133,7 +133,9 @@ export const cardDetailMocks: Record<string, CardDetail> = {
         kind: 'judgement',
         conceptIds: ['hbm_supply', 'gpu_demand', 'ai_investment'],
         question: 'KoAct가 엔비디아(NVDA)를 왜 늘렸을까요? 오늘 공시와 이어서 써 보세요.',
-        context: 'KoAct 미국나스닥성장기업액티브는 9/30 이후 NVDA 보유 수량을 늘렸어요.',
+        // 출제가 채점 안내를 앞에 붙인 예전 카드 모양 (#325: 화면이 안내를 떼고 "기록"을 제목으로 나눈다)
+        context:
+          '관찰 질문이라 고른 답은 채점하지 않아요. 기록: 9/30 대비 +12.4%, 전 거래일 대비 +1.8%, 1CU 기준 99.88주.',
         choices: [
           'AI 칩 수요가 이어진다고 봤을 것 같다',
           '공시와는 별개의 이유가 더 컸을 것 같다',
@@ -238,6 +240,8 @@ export const answerMocks: Record<string, { correct: number | string[]; explanati
   },
   'kp-3': {
     correct: 2,
-    explanation: '셋째 날 거래량이 가장 많았어요. 상승에 참여한 사람이 늘었다는 뜻이에요.',
+    // 끝 줄은 저장할 때 코드가 붙이는 계산식 (#327, worker compose.calc_line)
+    explanation:
+      '셋째 날 거래량이 가장 많았어요. 상승에 참여한 사람이 늘었다는 뜻이에요.\n계산: 기간 중 거래량이 가장 많은 날은 10월 30일 (612,000주)',
   },
 }

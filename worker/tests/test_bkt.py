@@ -93,3 +93,18 @@ def test_bad_values_rejected():
         bkt.update(1.2, True, 0.25)
     with pytest.raises(ValueError):
         bkt.Params(p_slip=1.0)
+
+
+def test_update_parts_hand_calc():
+    # 사례 분류 사례 3개, 사례 하나 찍기 1/2 (#331). 처음 0.25·실수 0.1·배움 0.2
+    # 2개 맞힘: 아는 0.25×0.9×0.9×0.1 = 0.02025, 모르는 0.75×0.5³ = 0.09375 → 0.1776, 배움 → 0.1776 + 0.8224×0.2 = 0.3421
+    assert bkt.update_parts(0.25, [True, True, False], 0.5) == pytest.approx(0.3421, abs=1e-4)
+    # 다 맞힘: 0.18225 / (0.18225 + 0.09375) = 0.6603 → 0.7283. 전체 정답 한 번(찍기 1/8)이면 0.7647 로 비슷하다
+    assert bkt.update_parts(0.25, [True, True, True], 0.5) == pytest.approx(0.7283, abs=1e-4)
+    assert bkt.update(0.25, True, 1 / 8) == pytest.approx(0.7647, abs=1e-4)
+    # 2개 맞혔는데 전체 오답 한 번으로 보면 0.0370 → 0.2296 (사례별보다 낮다)
+    assert bkt.update(0.25, False, 1 / 8) < bkt.update_parts(0.25, [True, True, False], 0.5)
+    # 칸 하나면 update 와 같다. 배움 반영은 칸 수와 상관없이 한 번
+    assert bkt.update_parts(0.4, [False], 0.5) == pytest.approx(bkt.update(0.4, False, 0.5))
+    with pytest.raises(ValueError):
+        bkt.update_parts(0.25, [], 0.5)

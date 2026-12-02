@@ -2,14 +2,13 @@ import { useMutation, useQuery } from '@tanstack/react-query'
 import { apiClient, USE_MOCK } from '@/api/client'
 import { mockTutorAnswer, mockTutorGet, mockTutorStart } from '@/api/mocks/tutor'
 import { getUserId } from '@/lib/userId'
-import type { AnswerMeta } from '@/types/card'
-import type { TutorAnswer, TutorState } from '@/types/tutor'
+import type { TutorAnswer, TutorAnswerMeta, TutorState } from '@/types/tutor'
 
 /**
  * 개념 단계 튜터 API (server tutor 패키지 → 채점 서버 /tutor, docs/modules/tutor_server_api.md).
  * VITE_USE_MOCK 이 'false' 가 아니면 목 데이터.
  * - 시작: POST /api/tutor/start {userId, cardId} → 첫 퀴즈(또는 끝)까지의 이벤트
- * - 답:   POST /api/tutor/{sessionId}/answer {userId, answer, confidence, responseMs, answerChanges}
+ * - 답:   POST /api/tutor/{sessionId}/answer {userId, answer, confidence, responseMs, answerChanges, caseConfidence?}
  *         → 채점(graded) + 다음 퀴즈(또는 끝)까지의 새 이벤트
  * - 상태: GET /api/tutor/{sessionId}?userId= → 지금까지의 이벤트 전부. 답의 응답을 못 받았을 때 서버가 그 답을
  *         받았는지 맞춰 보는 데 쓴다 (다시 내면 다음 문제로 채점될 수 있어서, #243 리뷰)
@@ -36,7 +35,7 @@ const answerTutor = async ({
 }: {
   sessionId: string
   answer: TutorAnswer
-  meta: AnswerMeta
+  meta: TutorAnswerMeta
 }): Promise<TutorState> => {
   if (USE_MOCK) return mockTutorAnswer(sessionId, answer)
   const { data } = await apiClient.post<TutorState>(

@@ -1,5 +1,6 @@
 """튜터 퀴즈 7종류: 찍어서 맞힐 확률 손계산, 모양 검사, 채점, 출제 재시도. 실제 API 는 부르지 않는다."""
 import json
+import random
 from types import SimpleNamespace
 
 import pytest
@@ -21,8 +22,8 @@ def test_guess_probability_by_hand():
     assert qz.guess_probability("칩 빈칸", {"chips": list("abcd"), "sentence": "___ 와 ___"}) == pytest.approx(1 / 12)
     # 짝 3쌍: 3! = 6 가지 → 약 17%
     assert qz.guess_probability("짝 맞추기", {"terms": [1, 2, 3]}) == pytest.approx(1 / 6)
-    # 사례 4개를 바구니 2개에: 2⁴ = 16 가지 → 약 6%
-    assert qz.guess_probability("사례 분류", {"baskets": [1, 2], "cases": [1, 2, 3, 4]}) == pytest.approx(1 / 16)
+    # 사례 3개를 바구니 2개에: 2³ = 8 가지 → 약 13% (#323)
+    assert qz.guess_probability("사례 분류", {"baskets": [1, 2], "cases": [1, 2, 3]}) == pytest.approx(1 / 8)
 
 
 def test_choice_quiz_ok_and_hides_key():
@@ -91,9 +92,12 @@ def test_ox_chips_match_classify():
         qz.to_quiz("짝 맞추기", "주당순이익", {"meanings": ["가"], "explanation": "e"}, terms=["a", "b", "c"])
 
     cls = {"baskets": ["해당", "해당 안 함"], "explanation": "e",
-           "cases": [{"text": t, "basket": b} for t, b in [("가", 0), ("나", 1), ("다", 0), ("라", 1)]]}
-    assert qz.to_quiz("사례 분류", "자사주 소각", cls).key == [0, 1, 0, 1]
-    one_side = cls | {"cases": [{"text": t, "basket": 0} for t in "가나다라"]}
+           "cases": [{"text": t, "basket": b, "why": f"{t} 이유"} for t, b in [("가", 0), ("나", 1), ("다", 0)]]}
+    assert qz.to_quiz("사례 분류", "자사주 소각", cls).key == [0, 1, 0]
+    four = cls | {"cases": cls["cases"] + [{"text": "라", "basket": 1, "why": "라 이유"}]}
+    with pytest.raises(qz.QuizError, match="사례 3개"):
+        qz.to_quiz("사례 분류", "자사주 소각", four)
+    one_side = cls | {"cases": [{"text": t, "basket": 0, "why": "이유"} for t in "가나다"]}
     with pytest.raises(qz.QuizError, match="한쪽만"):
         qz.to_quiz("사례 분류", "자사주 소각", one_side)
 
@@ -141,9 +145,9 @@ def test_shuffle_keeps_answer_text():
         c = qz.shuffle(_chips(), rng)
         assert [c.content["chips"][k] for k in c.key] == ["자사주", "소각"] and c.guess_p == _chips().guess_p
     cls = {"baskets": ["해당", "해당 안 함"], "explanation": "e",
-           "cases": [{"text": x, "basket": b} for x, b in [("가", 0), ("나", 1), ("다", 0), ("라", 1)]]}
+           "cases": [{"text": x, "basket": b, "why": f"{x} 이유"} for x, b in [("가", 0), ("나", 1), ("다", 0)]]}
     s = qz.shuffle(qz.to_quiz("사례 분류", "자사주 소각", cls), random.Random(3))
-    assert dict(zip(s.content["cases"], s.key)) == {"가": 0, "나": 1, "다": 0, "라": 1}
+    assert dict(zip(s.content["cases"], s.key)) == {"가": 0, "나": 1, "다": 0}
     ox = qz.to_quiz("O/X", "자사주 소각", {"statement": "s", "answer": False, "explanation": "e"})
     assert qz.shuffle(ox, rng) == ox                      # O/X 는 늘 O, X
 
@@ -180,10 +184,12 @@ def test_claims_by_kind():
                                                "explanation": " "})
     assert [ok for _, ok in qz.claims(wrong)] == [True, True, False]   # 빈 해설은 넣지 않는다
     cls = {"baskets": ["기업", "상장기업"], "explanation": "",
-           "cases": [{"text": x, "basket": b} for x, b in [("가", 0), ("나", 1), ("다", 0), ("라", 1)]]}
+           "cases": [{"text": x, "basket": b, "why": f"{x} 이유"} for x, b in [("가", 0), ("나", 1), ("다", 0)]]}
     got = qz.claims(qz.to_quiz("사례 분류", "자사주 소각", cls))
     assert got[:4] == [("'가' → 기업", True), ("'가' → 상장기업", False), ("'나' → 기업", False), ("'나' → 상장기업", True)]
-    assert len(got) == 8                                                # 사례마다 두 바구니 (#237 리뷰)
+    assert len(got) == 9                                                # 사례마다 두 바구니 (#237 리뷰) + 사례 이유 3개
+    assert got[6:] == [("'가' 가 기업 인 이유: 가 이유", True), ("'나' 가 상장기업 인 이유: 나 이유", True),
+                       ("'다' 가 기업 인 이유: 다 이유", True)]                # 사례 이유도 참이어야 한다 (#331)
 
 
 def _judge(monkeypatch, judges, advice=False):
@@ -326,3 +332,83 @@ def test_wrong_explanation_fails_check(monkeypatch):
     _judge(monkeypatch, ["참", "거짓", "거짓", "거짓"])
     problems = qz.check(q, "")
     assert len(problems) == 1 and "해설" in problems[0]
+
+
+def test_answer_in_case_finds_verdict_sentences():
+    # 2026-12-02 배포 화면의 사례 (#324): 결론으로 끝나거나 바구니 이름이 들어 있으면 답이 보인다
+    baskets = ["발행주식 총수에 해당함", "발행주식 총수에 해당 안 함"]
+    bad = ["E회사가 회사 내부에 보관 중인 자기주식까지 포함하여 세어 본 주식 수 전체는 발행주식 총수에 해당한다.",
+           "D회사 주식을 오늘 사고판 투자자 수는 D회사가 발행한 주식 전체 수를 나타낸다.",
+           "C회사가 금고주로 보유 중인 자기주식은 빼고, 그 나머지만 총수로 본다.",
+           "B회사가 발행한 보통주와 우선주를 합한 수는 발행주식 총수에 들어간다",
+           "F회사 직원이 가진 우리사주는 발행주식 총수에 해당하는지 따져 본다"]   # 바구니 이름 '발행주식총수에해당'
+    for case in bad:
+        assert qz.answer_in_case({"baskets": baskets, "cases": ["A회사가 자사주를 소각했다", case]}) == case
+    ok = ["A회사가 사들여 금고에 보관 중인 자기주식 50만 주", "B회사가 발행한 보통주 1,000만 주와 우선주 200만 주",
+          "오늘 하루 D회사 주식을 사고판 투자자 수", "자사주를 매입한 뒤 모두 소각했다."]
+    assert qz.answer_in_case({"baskets": baskets, "cases": ok}) is None
+    # 짧은 바구니 이름(3글자 미만)은 보지 않는다: '해당' 이 상황 문장에 우연히 들어가도 괜찮다
+    assert qz.answer_in_case({"baskets": ["해당", "아님"], "cases": ["해당 기간에 주식을 사들였다"]}) is None
+
+
+def test_case_quiz_with_answer_in_case_is_rejected():
+    cls = {"baskets": ["주식 수가 줄어든다", "주식 수가 그대로다"], "explanation": "e",
+           "cases": [{"text": t, "basket": b, "why": f"{t} 이유"} for t, b in [("사들인 자사주를 소각했다", 0),
+                                                           ("자사주를 금고에 보관하니 주식 수가 그대로다", 1),
+                                                           ("현금 배당을 했다", 1)]]}
+    with pytest.raises(qz.QuizError, match="결론"):
+        qz.to_quiz("사례 분류", "자사주 소각", cls)
+
+
+def test_fit_cases_trims_old_four_case_quiz_keeping_both_baskets():
+    # 은행에 쌓인 사례 4개 문제 (#323). 손계산: 바구니 0 이 하나뿐(가)이면 가는 빠지지 않는다
+    old = qz.Quiz("사례 분류", "c", {"baskets": ["예", "아니오"], "cases": ["가", "나", "다", "라"]}, [0, 1, 1, 1], "", 1 / 16)
+    for seed in range(30):
+        f = qz.fit_cases(old, random.Random(seed))
+        pairs = dict(zip(f.content["cases"], f.key))
+        assert len(pairs) == 3 and pairs["가"] == 0 and set(f.key) == {0, 1}
+        assert all(dict(zip(old.content["cases"], old.key))[t] == k for t, k in pairs.items())
+        assert f.guess_p == pytest.approx(1 / 8) and f.content["baskets"] == ["예", "아니오"]
+    new = qz.Quiz("사례 분류", "c", {"baskets": ["예", "아니오"], "cases": ["가", "나", "다"]}, [0, 1, 1], "", 1 / 8)
+    assert qz.fit_cases(new, random.Random(0)) is new
+    choice = qz.Quiz("용어 뜻", "c", {"question": "?", "options": ["a", "b", "c"]}, 0, "", 1 / 3)
+    assert qz.fit_cases(choice, random.Random(0)) is choice
+
+# --- 사례마다 (#331) ---
+
+def _cases_quiz():
+    cls = {"baskets": ["해당", "해당 안 함"], "explanation": "e",
+           "cases": [{"text": t, "basket": b, "why": f"{t} 이유"} for t, b in [("가", 0), ("나", 1), ("다", 1)]]}
+    return qz.to_quiz("사례 분류", "자사주 소각", cls)
+
+
+def test_case_notes_follow_shuffle_and_fit():
+    q = _cases_quiz()
+    assert q.notes == ["가 이유", "나 이유", "다 이유"]
+    for seed in range(10):
+        s = qz.shuffle(q, random.Random(seed))
+        assert [n.split()[0] for n in s.notes] == s.content["cases"]      # 이유가 사례를 따라간다
+    old = qz.Quiz("사례 분류", "c", {"baskets": ["예", "아니오"], "cases": ["가", "나", "다", "라"]}, [0, 1, 1, 1], "", 1 / 16,
+                  notes=["가 이유", "나 이유", "다 이유", "라 이유"])
+    f = qz.fit_cases(old, random.Random(1))
+    assert [n.split()[0] for n in f.notes] == f.content["cases"]
+    bare = qz.Quiz("사례 분류", "c", {"baskets": ["예", "아니오"], "cases": ["가", "나", "다"]}, [0, 1, 1], "", 1 / 8)
+    assert qz.shuffle(bare, random.Random(0)).notes is None                # 예전 문제는 이유가 없다
+    no_why = {"baskets": ["해당", "해당 안 함"], "explanation": "e",
+              "cases": [{"text": t, "basket": b, "why": " "} for t, b in [("가", 0), ("나", 1), ("다", 1)]]}
+    with pytest.raises(qz.QuizError, match="이유"):
+        qz.to_quiz("사례 분류", "자사주 소각", no_why)
+
+
+def test_grade_parts_and_combine_confidence():
+    q = _cases_quiz()   # 정답 [0, 1, 1]
+    assert qz.grade_parts(q, [0, 1, 0]) == [True, True, False] and not qz.grade(q, [0, 1, 0])
+    assert qz.grade_parts(q, [0, 1]) is None                                 # 답 모양이 다르면 None
+    assert qz.grade_parts(qz.to_quiz("용어 뜻", "주당순이익", CHOICE), 0) is None
+    assert qz.part_guess(q) == 0.5
+    # 틀린 사례를 확실하다고 했으면 확실(= 확실한데 틀림), 아니면 하나라도 헷갈리면 헷갈려요
+    assert qz.combine_confidence([True, True, False], [1, 1, 2]) == 2
+    assert qz.combine_confidence([True, True, False], [2, 2, 1]) == 1
+    assert qz.combine_confidence([True, True, True], [2, 2, 2]) == 2
+    assert qz.combine_confidence([True, True, True], [2, 1, 2]) == 1
+    assert qz.combine_confidence([True, True, True], [2, 2]) is None
