@@ -138,6 +138,10 @@ class Session:
     order: str = "target_first"     # 개념 순서 규칙 (아래 ORDER_RULES·DEFAULT_ORDER, #285)
     log: list[dict] = field(default_factory=list)     # 단계마다 고른 도구·입력·이유
     events: list[dict] = field(default_factory=list)  # 화면에 보여 줄 것 (설명, 퀴즈, 끝)
+    # 아래 셋은 미리 돌리기(tutor/speculate.py)의 복사본 세션만 쓴다. 실제 세션에서는 비어 있다
+    spec: str = ""                  # 어느 가정인지 (예: O2 = 맞음·확실해요). 비용 기록의 note 에 붙는다
+    hold: qz.Quiz | None = None     # 답을 아직 기록하지 않은 지금 문제. 은행이 다음 문제로 같은 것을 꺼내지 않게 한다
+    cancel: Callable[[], bool] | None = None  # True 를 돌려주면 다음 모델 호출 전에 멈춘다 (실제 답이 다른 가정으로 왔다)
 
 
 # 개념 순서 규칙 (#285). target_first: 목표를 먼저 묻고 틀리면 선수 개념으로 내려간다 (앱 기본).
@@ -308,7 +312,8 @@ def _finish(s: Session, by: str) -> Session:
 def _call(s: Session):
     s.calls += 1
     return create(
-        "tutor", card_id=s.card_id, note=f"user={s.user} call={s.calls}", model=MODEL, max_tokens=4000,
+        "tutor", card_id=s.card_id, note=f"user={s.user} call={s.calls}" + (f" spec={s.spec}" if s.spec else ""),
+        model=MODEL, max_tokens=4000,
         system=system(s.order), tools=tools(s.cmap),
         tool_choice={"type": "auto", "disable_parallel_tool_use": True},
         output_config={"effort": EFFORT}, messages=s.messages,
@@ -336,6 +341,8 @@ def _run(s: Session) -> Session:
     while True:
         if s.calls >= MAX_CALLS:
             return _finish(s, "call_limit")
+        if s.cancel is not None and s.cancel():   # 미리 돌리기에서만: 쓰이지 않을 가정은 더 부르지 않는다 (비용)
+            return _finish(s, "cancelled")
         resp = _call(s)
         s.messages.append({"role": "assistant", "content": [b.to_dict() for b in resp.content]})
         uses = [b for b in resp.content if b.type == "tool_use"]
@@ -435,9 +442,7 @@ def grade(s: Session, response, confidence, response_ms: int | None = None,
     p = s.mastery.answer(s.user, q, response, correct, confidence, response_ms=response_ms,
                          answer_changes=answer_changes)
     s.log[-1]["result"] = {"correct": correct, "confidence": confidence}
-    # 채점 뒤에는 정답을 보여 줘도 된다 (화면이 어느 보기가 맞는지 표시). 퀴즈 이벤트에는 정답이 없다
-    s.events.append({"type": "graded", "concept": q.concept, "kind": q.kind, "correct": correct, "key": q.key,
-                     "explanation": q.explanation})
+    s.events.append(graded_event(q, correct))
     s.pending, s.status = None, "running"
     try:
         # 지금 상태(ready_concepts 와 같은 내용)를 같이 넘긴다. 없으면 튜터가 퀴즈 두 개마다 상태 확인을 따로 불러
@@ -448,7 +453,19 @@ def grade(s: Session, response, confidence, response_ms: int | None = None,
         # 세션이 멈춘다. 그래서 여기서 끝낸다 (#282 리뷰)
         _finish(s, f"stop:{type(e).__name__}")
         raise
-    s.messages.append({"role": "user", "content": [_result(tool_use_id, {
-        "concept": q.concept, "kind": q.kind, "correct": correct, "confidence": confidence,
-        "guess_p": round(q.guess_p, 3), "p_know_now": round(p, 2), "state": state})]})
+    s.messages.append(answer_message(tool_use_id, q, correct, confidence, p, state))
     return s
+
+
+def graded_event(q: qz.Quiz, correct: bool) -> dict:
+    # 채점 뒤에는 정답을 보여 줘도 된다 (화면이 어느 보기가 맞는지 표시). 퀴즈 이벤트에는 정답이 없다
+    return {"type": "graded", "concept": q.concept, "kind": q.kind, "correct": correct, "key": q.key,
+            "explanation": q.explanation}
+
+
+def answer_message(tool_use_id: str, q: qz.Quiz, correct: bool, confidence, p: float, state: dict) -> dict:
+    """퀴즈 답의 결과로 모델에게 넘기는 메시지. 미리 돌리기(tutor/speculate.py)도 같은 함수로 만들어서,
+    가정으로 만든 메시지와 실제 답의 메시지가 글자까지 같을 때만 미리 돌린 결과를 쓴다."""
+    return {"role": "user", "content": [_result(tool_use_id, {
+        "concept": q.concept, "kind": q.kind, "correct": correct, "confidence": confidence,
+        "guess_p": round(q.guess_p, 3), "p_know_now": round(p, 2), "state": state})]}

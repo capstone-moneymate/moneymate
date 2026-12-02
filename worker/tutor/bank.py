@@ -197,6 +197,11 @@ class BankQuizMaker:
         key = key_for(s, concept, kind)
         with self.connect() as conn:
             rows = unseen(conn, s.user, key)
+        # 미리 돌리기(tutor/speculate.py): 지금 풀고 있는 문제는 답이 아직 기록되지 않아 "안 푼 문제"로 보인다. 같은 문제를 빼 둔다
+        hold = getattr(s, "hold", None)
+        if hold is not None and (hold.concept, hold.kind) == (concept, kind):
+            held_id, held_stem = hold.extra.get("bank_id"), _stem(kind, hold.content)
+            rows = [r for r in rows if r[0] != held_id and _stem(kind, r[1]) != held_stem]
         if rows:
             bank_id, content, answer_key, explanation, guess_p = self.rng.choice(rows)
             q = qz.shuffle(qz.Quiz(kind, concept, content, answer_key, explanation, guess_p), self.rng)
