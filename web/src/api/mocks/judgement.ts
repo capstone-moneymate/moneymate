@@ -34,6 +34,8 @@ const conceptIdsOf = (stepId: string): string[] => {
 }
 
 export const mockJudgement = async (stepId: string, reason: string): Promise<JudgementGrade> => {
+  // 실제 채점은 몇 초 걸린다. 목에서도 채점 대기 화면이 보이게 잠깐 기다린다 (#325)
+  await new Promise((r) => setTimeout(r, 2500))
   if (import.meta.env.DEV && reason.includes('#한도')) {
     throw new DailyLimitError('오늘 판단 채점은 30번까지 할 수 있어요. 내일 다시 해 주세요.')
   }
