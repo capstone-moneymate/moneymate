@@ -1065,6 +1065,17 @@
     font-weight: 800;
     margin-left: 1px;
   }
+  /* 결과 화면: 종합 점수는 위에 크게 한 칸, 나머지 두 칸은 아래에 나란히 (#328) */
+  .mm-scores.stack {
+    grid-template-columns: 1fr 1fr;
+  }
+  .mm-scores.stack .mm-score.main {
+    grid-column: 1 / -1;
+    padding: 16px 6px 14px;
+  }
+  .mm-scores.stack .mm-score.main dd {
+    font-size: 44px;
+  }
   .mm-did {
     display: grid;
     gap: 8px;

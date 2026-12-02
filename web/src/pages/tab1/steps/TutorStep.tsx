@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import axios from 'axios'
 import { fetchTutor, useTutorAnswer, useTutorStart } from '@/api/tutor'
 import { Mate } from '@/components/Mate'
+import { useLearnStore } from '@/store/learnStore'
 import type { ConceptStep } from '@/types/card'
 import type {
   TutorAnswer,
@@ -85,6 +86,13 @@ export const TutorStep = ({ cardId, step, onNext, nextLabel }: TutorStepProps) =
       alive = false
     }
   }, [fetchingNext, sessionForNext, firstForNext])
+
+  // 목표 개념을 결과 화면의 배운 개념 해시태그로 넘긴다 (#328)
+  const saveTargets = useLearnStore((s) => s.saveTargets)
+  const targets = start.data?.targets
+  useEffect(() => {
+    if (targets?.length) saveTargets(cardId, targets)
+  }, [cardId, targets, saveTargets])
 
   if (start.isPending) return <Waiting text="지금 아는 정도를 보고 첫 문제를 고르는 중이에요…" />
   const fallback = <ConceptView step={step} onNext={onNext} nextLabel={nextLabel} />
