@@ -12,6 +12,8 @@ interface AnswerFeedbackProps {
  */
 export const AnswerFeedback = ({ result, correctText }: AnswerFeedbackProps) => {
   const ok = result.isCorrect === true
+  // 차트 문제 해설 끝의 "계산: …" 줄은 코드가 붙인 계산식이라 따로 한 줄로 보여 준다 (#327)
+  const [why, calc] = (result.explanation ?? '').split(/\n(?=계산:)/)
   return (
     <div role="status">
       <p className="mm-verdict">
@@ -25,7 +27,8 @@ export const AnswerFeedback = ({ result, correctText }: AnswerFeedbackProps) => 
             <br />
           </>
         )}
-        {result.explanation}
+        {why}
+        {calc && <span className="mt-1.5 block text-[13.5px] font-bold opacity-80">{calc}</span>}
       </p>
     </div>
   )

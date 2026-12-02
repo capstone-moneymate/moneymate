@@ -240,6 +240,8 @@ export const answerMocks: Record<string, { correct: number | string[]; explanati
   },
   'kp-3': {
     correct: 2,
-    explanation: '셋째 날 거래량이 가장 많았어요. 상승에 참여한 사람이 늘었다는 뜻이에요.',
+    // 끝 줄은 저장할 때 코드가 붙이는 계산식 (#327, worker compose.calc_line)
+    explanation:
+      '셋째 날 거래량이 가장 많았어요. 상승에 참여한 사람이 늘었다는 뜻이에요.\n계산: 기간 중 거래량이 가장 많은 날은 10월 30일 (612,000주)',
   },
 }
