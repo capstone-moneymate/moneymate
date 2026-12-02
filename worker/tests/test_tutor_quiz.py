@@ -1,5 +1,6 @@
 """튜터 퀴즈 7종류: 찍어서 맞힐 확률 손계산, 모양 검사, 채점, 출제 재시도. 실제 API 는 부르지 않는다."""
 import json
+import random
 from types import SimpleNamespace
 
 import pytest
@@ -21,8 +22,8 @@ def test_guess_probability_by_hand():
     assert qz.guess_probability("칩 빈칸", {"chips": list("abcd"), "sentence": "___ 와 ___"}) == pytest.approx(1 / 12)
     # 짝 3쌍: 3! = 6 가지 → 약 17%
     assert qz.guess_probability("짝 맞추기", {"terms": [1, 2, 3]}) == pytest.approx(1 / 6)
-    # 사례 4개를 바구니 2개에: 2⁴ = 16 가지 → 약 6%
-    assert qz.guess_probability("사례 분류", {"baskets": [1, 2], "cases": [1, 2, 3, 4]}) == pytest.approx(1 / 16)
+    # 사례 3개를 바구니 2개에: 2³ = 8 가지 → 약 13% (#323)
+    assert qz.guess_probability("사례 분류", {"baskets": [1, 2], "cases": [1, 2, 3]}) == pytest.approx(1 / 8)
 
 
 def test_choice_quiz_ok_and_hides_key():
@@ -91,9 +92,12 @@ def test_ox_chips_match_classify():
         qz.to_quiz("짝 맞추기", "주당순이익", {"meanings": ["가"], "explanation": "e"}, terms=["a", "b", "c"])
 
     cls = {"baskets": ["해당", "해당 안 함"], "explanation": "e",
-           "cases": [{"text": t, "basket": b} for t, b in [("가", 0), ("나", 1), ("다", 0), ("라", 1)]]}
-    assert qz.to_quiz("사례 분류", "자사주 소각", cls).key == [0, 1, 0, 1]
-    one_side = cls | {"cases": [{"text": t, "basket": 0} for t in "가나다라"]}
+           "cases": [{"text": t, "basket": b} for t, b in [("가", 0), ("나", 1), ("다", 0)]]}
+    assert qz.to_quiz("사례 분류", "자사주 소각", cls).key == [0, 1, 0]
+    four = cls | {"cases": cls["cases"] + [{"text": "라", "basket": 1}]}
+    with pytest.raises(qz.QuizError, match="사례 3개"):
+        qz.to_quiz("사례 분류", "자사주 소각", four)
+    one_side = cls | {"cases": [{"text": t, "basket": 0} for t in "가나다"]}
     with pytest.raises(qz.QuizError, match="한쪽만"):
         qz.to_quiz("사례 분류", "자사주 소각", one_side)
 
@@ -141,9 +145,9 @@ def test_shuffle_keeps_answer_text():
         c = qz.shuffle(_chips(), rng)
         assert [c.content["chips"][k] for k in c.key] == ["자사주", "소각"] and c.guess_p == _chips().guess_p
     cls = {"baskets": ["해당", "해당 안 함"], "explanation": "e",
-           "cases": [{"text": x, "basket": b} for x, b in [("가", 0), ("나", 1), ("다", 0), ("라", 1)]]}
+           "cases": [{"text": x, "basket": b} for x, b in [("가", 0), ("나", 1), ("다", 0)]]}
     s = qz.shuffle(qz.to_quiz("사례 분류", "자사주 소각", cls), random.Random(3))
-    assert dict(zip(s.content["cases"], s.key)) == {"가": 0, "나": 1, "다": 0, "라": 1}
+    assert dict(zip(s.content["cases"], s.key)) == {"가": 0, "나": 1, "다": 0}
     ox = qz.to_quiz("O/X", "자사주 소각", {"statement": "s", "answer": False, "explanation": "e"})
     assert qz.shuffle(ox, rng) == ox                      # O/X 는 늘 O, X
 
@@ -180,10 +184,10 @@ def test_claims_by_kind():
                                                "explanation": " "})
     assert [ok for _, ok in qz.claims(wrong)] == [True, True, False]   # 빈 해설은 넣지 않는다
     cls = {"baskets": ["기업", "상장기업"], "explanation": "",
-           "cases": [{"text": x, "basket": b} for x, b in [("가", 0), ("나", 1), ("다", 0), ("라", 1)]]}
+           "cases": [{"text": x, "basket": b} for x, b in [("가", 0), ("나", 1), ("다", 0)]]}
     got = qz.claims(qz.to_quiz("사례 분류", "자사주 소각", cls))
     assert got[:4] == [("'가' → 기업", True), ("'가' → 상장기업", False), ("'나' → 기업", False), ("'나' → 상장기업", True)]
-    assert len(got) == 8                                                # 사례마다 두 바구니 (#237 리뷰)
+    assert len(got) == 6                                                # 사례마다 두 바구니 (#237 리뷰)
 
 
 def _judge(monkeypatch, judges, advice=False):
@@ -326,3 +330,18 @@ def test_wrong_explanation_fails_check(monkeypatch):
     _judge(monkeypatch, ["참", "거짓", "거짓", "거짓"])
     problems = qz.check(q, "")
     assert len(problems) == 1 and "해설" in problems[0]
+
+
+def test_fit_cases_trims_old_four_case_quiz_keeping_both_baskets():
+    # 은행에 쌓인 사례 4개 문제 (#323). 손계산: 바구니 0 이 하나뿐(가)이면 가는 빠지지 않는다
+    old = qz.Quiz("사례 분류", "c", {"baskets": ["예", "아니오"], "cases": ["가", "나", "다", "라"]}, [0, 1, 1, 1], "", 1 / 16)
+    for seed in range(30):
+        f = qz.fit_cases(old, random.Random(seed))
+        pairs = dict(zip(f.content["cases"], f.key))
+        assert len(pairs) == 3 and pairs["가"] == 0 and set(f.key) == {0, 1}
+        assert all(dict(zip(old.content["cases"], old.key))[t] == k for t, k in pairs.items())
+        assert f.guess_p == pytest.approx(1 / 8) and f.content["baskets"] == ["예", "아니오"]
+    new = qz.Quiz("사례 분류", "c", {"baskets": ["예", "아니오"], "cases": ["가", "나", "다"]}, [0, 1, 1], "", 1 / 8)
+    assert qz.fit_cases(new, random.Random(0)) is new
+    choice = qz.Quiz("용어 뜻", "c", {"question": "?", "options": ["a", "b", "c"]}, 0, "", 1 / 3)
+    assert qz.fit_cases(choice, random.Random(0)) is choice

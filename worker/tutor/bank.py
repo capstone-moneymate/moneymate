@@ -199,7 +199,8 @@ class BankQuizMaker:
             rows = unseen(conn, s.user, key)
         if rows:
             bank_id, content, answer_key, explanation, guess_p = self.rng.choice(rows)
-            q = qz.shuffle(qz.Quiz(kind, concept, content, answer_key, explanation, guess_p), self.rng)
+            q = qz.Quiz(kind, concept, content, answer_key, explanation, guess_p)
+            q = qz.shuffle(qz.fit_cases(q, self.rng), self.rng)   # 예전 사례 4개 문제는 3개로 (#323)
             q.extra["bank_id"] = bank_id
             # 마지막 안 푼 문제를 꺼냈다 (문제 글이 같은 것은 하나로 센다): 다음 것을 뒤에서 만들어 둔다
             if len({_stem(kind, r[1]) for r in rows}) == 1:
