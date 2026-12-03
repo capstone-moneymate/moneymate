@@ -17,6 +17,12 @@
 채점 뒤 화면은 사례마다 맞았는지(grade_parts)와 이유를 보여 주고, 확신도 사례마다 받는다 (combine_confidence 로 묶어 복습 일정에).
 알 확률(BKT)은 사례별 결과를 모아 한 번 반영한다 (learner.bkt.update_parts). 문제 전체 정답(grade)은 그대로 "전부 맞힘"이다.
 
+보기 고르기 오답 설명 (#344): 해설이 결론만 다시 말하고, 내가 고른 보기가 왜 틀렸는지는 말해 주지 않았다 (해설은 출제 때 한 번
+쓰므로 사용자가 뭘 골랐는지 모른다). 그래서 용어 뜻·틀린 설명·헷갈리는 쌍은 출제가 오답 보기마다 "이걸 고르면 왜 틀렸는지"
+한 문장을 같이 써서 Quiz.notes 에 둔다 (보기 순서, 정답 보기 자리는 빈 글자, 섞어도 따라간다). 채점 뒤 고른 오답의 설명만
+보여 준다 (wrong_note). 칩 빈칸·O/X·짝 맞추기는 해설만 "정답이 왜 맞는지 이유"로 쓰게 했다: 칩을 고르는 경우가 많고
+반대말을 고른 경우도 이유를 쓴 해설로 풀린다. 예전 문제는 설명이 없어 해설만 보여 준다 (scripts/add_answer_notes.py 로 채운다).
+
 주의: 용어 뜻처럼 "정답"이 정의인 문제는 코드가 맞는지 계산할 수 없다. 개념 지도의 설명(desc)을 근거로 주고,
 코드는 모양(보기 수, 정답 번호 범위, 보기 중복, 금지 표현)만 확인한다.
 
@@ -75,7 +81,9 @@ class Quiz:
     explanation: str          # 답한 뒤 보여 주는 해설
     guess_p: float = 0.0      # 찍어서 맞힐 확률 (코드 계산, BKT 추측 확률로 넘긴다)
     extra: dict = field(default_factory=dict)
-    notes: list[str] | None = None   # 사례 분류: 사례마다 "왜 이 바구니인지" (사례 순서). 서버만 보고 채점 뒤 보여 준다 (#331)
+    # 사례 분류: 사례마다 "왜 이 바구니인지" (사례 순서, #331). 보기 고르기 3종류: 보기마다 "고르면 왜 틀렸는지"
+    # (보기 순서, 정답 보기는 빈 글자, #344). 서버만 보고 채점 뒤 보여 준다
+    notes: list[str] | None = None
 
 
 # --- 찍어서 맞힐 확률 ---
@@ -102,11 +110,16 @@ def _obj(props: dict) -> dict:
 
 S, I = {"type": "string"}, {"type": "integer"}
 SCHEMAS = {
-    "choice": _obj({"question": S, "options": {"type": "array", "items": S}, "answer_index": I, "explanation": S}),
+    # 헷갈리는 쌍: 보기는 두 개념 이름. wrong_why 는 오답 보기를 고르면 왜 틀렸는지 (#344)
+    "헷갈리는 쌍": _obj({"question": S, "options": {"type": "array", "items": S}, "answer_index": I, "explanation": S,
+                     "wrong_why": S}),
     # 3지선다는 보기를 목록 대신 칸 3개로 받는다. 구조화 출력이 목록 길이 제약을 지원하지 않아 보기를 4개 내기도 했고,
-    # 정답 번호도 모델이 세지 않는다 (칸 이름이 정답을 말한다, #231 과 같은 생각) (#246)
-    "용어 뜻": _obj({"question": S, "correct": S, "wrong_1": S, "wrong_2": S, "explanation": S}),
-    "틀린 설명": _obj({"question": S, "true_1": S, "true_2": S, "wrong": S, "explanation": S}),
+    # 정답 번호도 모델이 세지 않는다 (칸 이름이 정답을 말한다, #231 과 같은 생각) (#246).
+    # *_why 는 그 오답 보기를 고르면 왜 틀렸는지 (#344). 오답 보기 칸마다 붙여서 번호를 세지 않는다
+    "용어 뜻": _obj({"question": S, "correct": S, "wrong_1": S, "wrong_2": S, "explanation": S,
+                  "wrong_1_why": S, "wrong_2_why": S}),
+    "틀린 설명": _obj({"question": S, "true_1": S, "true_2": S, "wrong": S, "explanation": S,
+                    "true_1_why": S, "true_2_why": S}),
     "O/X": _obj({"statement": S, "answer": {"type": "boolean"}, "explanation": S}),
     "칩 빈칸": _obj({"sentence": S, "chips": {"type": "array", "items": S},
                    "answers": {"type": "array", "items": S}, "explanation": S}),   # 번호가 아니라 칩 글자 (#231)
@@ -115,10 +128,19 @@ SCHEMAS = {
                     "cases": {"type": "array", "items": _obj({"text": S, "basket": I, "why": S})}, "explanation": S}),
 }
 
+# 오답 설명 쓰는 법 (#344). 보기 고르기 3종류의 HOW 에 붙인다
+# 화면은 해설 뒤에 이 문장을 그대로 이어 붙인다. 그래서 '그건'으로 시작하지 않고 그 보기를 짧게 가리키며 시작한다
+_WHY = ("는 학습자가 그 보기를 골랐을 때 해설 뒤에 이어 붙이는 딱 한 문장(50자 안팎, 해요체)이다. 그 보기의 핵심 말로 "
+        "시작한다('그건·그것은·이 보기'로 시작하지 않는다). '틀렸어요'만 쓰지 말고 왜 답이 아닌지 쓴다: 다른 개념의 뜻이면 "
+        "무슨 개념인지, 뜻이나 조건의 어디가 어긋나는지. explanation 에 이미 쓴 말이나 보기 글을 그대로 되풀이하지 않는다.")
 HOW = {
-    "용어 뜻": "개념의 뜻을 묻는 3지선다. correct 는 맞는 뜻, wrong_1·wrong_2 는 그럴듯하지만 틀린 뜻.",
-    "헷갈리는 쌍": "<pair> 의 두 개념 중 어느 쪽에 맞는 설명인지 묻는다. options 는 두 개념 이름 그대로 2개.",
-    "틀린 설명": "개념에 대한 설명 3개 중 틀린 것 하나를 고르게 한다. true_1·true_2 는 맞는 설명, wrong 은 틀린 설명. 흔한 오개념을 틀린 설명으로 쓴다. 틀린 설명에도 주가가 오른다·내린다 같은 예측은 쓰지 말고, 개념의 뜻이나 계산을 잘못 아는 오개념을 쓴다.",
+    "용어 뜻": "개념의 뜻을 묻는 3지선다. correct 는 맞는 뜻, wrong_1·wrong_2 는 그럴듯하지만 틀린 뜻. "
+              "wrong_1_why·wrong_2_why" + _WHY + " (예: '사서 금고에 두기만 하는 건 자사주 매입이라 주식 수가 그대로예요.')",
+    "헷갈리는 쌍": "<pair> 의 두 개념 중 어느 쪽에 맞는 설명인지 묻는다. options 는 두 개념 이름 그대로 2개. "
+                "wrong_why" + _WHY + " 오답 개념의 뜻과 어디가 다른지 쓴다.",
+    "틀린 설명": "개념에 대한 설명 3개 중 틀린 것 하나를 고르게 한다. true_1·true_2 는 맞는 설명, wrong 은 틀린 설명. 흔한 오개념을 틀린 설명으로 쓴다. 틀린 설명에도 주가가 오른다·내린다 같은 예측은 쓰지 말고, 개념의 뜻이나 계산을 잘못 아는 오개념을 쓴다. "
+              "true_1_why·true_2_why" + _WHY + " 그 설명이 왜 맞는지 근거가 되는 사실을 쓴다 ('맞는 설명이라 정답이 아니에요'처럼 새 정보 없이 쓰지 않는다. "
+              "예: '자기주식도 발행된 주식이라 발행주식 총수에 들어가요.'). explanation 은 wrong 이 어디가 틀렸는지 쓴다.",
     "O/X": "개념에 대한 한 문장이 맞는지(O) 틀렸는지(X) 묻는다. truth 가 true 면 맞는 문장, false 면 틀린 문장을 쓰고 "
            "answer 는 truth 와 같게 한다. 틀린 문장은 초보자가 흔히 헷갈리는 오개념으로 쓴다(비슷한 개념의 뜻과 섞기, 계산이나 "
            "포함 관계를 바꾸기). 정의를 그대로 옮긴 문장만 쓰지 말고, 쓰임이나 다른 개념과의 차이를 묻는 문장도 쓴다.",
@@ -129,7 +151,7 @@ HOW = {
 
 
 def _schema_for(kind: str) -> dict:
-    return SCHEMAS["choice"] if kind == "헷갈리는 쌍" else SCHEMAS[kind]
+    return SCHEMAS[kind]
 
 
 AVOID_MAX = 8   # 출제에 알려 주는 기존 문제 글 수 상한 (프롬프트가 길어지지 않게)
@@ -152,7 +174,10 @@ def build_user(kind: str, concept: str, desc: str, pair: list[str] | None, terms
 SYSTEM = "\n".join([
     "너는 경제 초보자 학습 서비스의 퀴즈 출제자다. <request> 의 종류와 방법대로 개념 퀴즈 하나를 만든다.",
     "- desc 는 개념 설명이다. 정답은 desc 와 맞아야 한다. 확실하지 않은 사실은 쓰지 않는다.",
-    "- 한국어로, 초보자가 읽을 수 있게 짧게 쓴다. explanation 은 정답 이유 한두 문장.",
+    "- 한국어로, 초보자가 읽을 수 있게 짧게 쓴다.",
+    # 결론만 다시 말하는 해설("그래서 지분 비율은 작아집니다")이 많았다 (#344). 길이는 그대로 두고 쓸 내용을 정한다
+    "- explanation 은 두 문장까지(세 문장이면 버린다) 정답이 왜 맞는지 이유를 쓴다. 정답을 다시 말하는 데서 그치지 말고, 개념의 어떤 성질·조건"
+    " 때문에 그렇게 되는지 쓴다. 도움이 되면 짧은 숫자 예를 든다 (예: '100주 중 10주를 없애면 내 10주의 비율이 10%에서 11%로 늘어요').",
     "- explanation 은 해요체로 쓴다 ('~예요', '~해요'. '~한다', '~이다' 로 끝내지 않는다). 화면의 다른 설명과 말투를 맞춘다 (#326).",
     "- 매수·매도 권유나 주가 예측은 쓰지 않는다.",
     "- avoid 가 있으면 이미 있는 문제들이다. 같은 문장·같은 상황·같은 예시를 다시 쓰지 말고 다르게 만든다.",
@@ -210,15 +235,21 @@ def to_quiz(kind: str, concept: str, data: dict, pair: list[str] | None = None,
     if find_banned(texts):
         raise QuizError(f"금지 표현: {', '.join(find_banned(texts))}")
     expl = data["explanation"]
+    if (n := len(sentences(expl))) > EXPLAIN_MAX_SENTENCES:   # 화면 해설 칸이 길어진다 (#344)
+        raise QuizError(f"해설이 {EXPLAIN_MAX_SENTENCES}문장을 넘어요 ({n}문장)")
     if kind in ("용어 뜻", "헷갈리는 쌍", "틀린 설명"):
+        # notes: 보기마다 오답 설명 (정답 보기는 빈 글자, #344)
         if kind == "용어 뜻":       # 정답을 앞에 두고 아래 shuffle 이 섞는다
             opts, ans = [data["correct"], data["wrong_1"], data["wrong_2"]], 0
+            notes = ["", data.get("wrong_1_why"), data.get("wrong_2_why")]
         elif kind == "틀린 설명":   # 정답(틀린 설명)을 뒤에
             opts, ans = [data["true_1"], data["true_2"], data["wrong"]], 2
+            notes = [data.get("true_1_why"), data.get("true_2_why"), ""]
         else:
             opts, ans = data["options"], data["answer_index"]
             if len(opts) != 2:
                 raise QuizError(f"보기가 2개여야 해요 (지금 {len(opts)}개)")
+            notes = [data.get("wrong_why") if i != ans else "" for i in range(2)]
         opts = [o.strip() for o in opts]
         if not all(opts):
             raise QuizError("빈 보기가 있어요")
@@ -229,6 +260,7 @@ def to_quiz(kind: str, concept: str, data: dict, pair: list[str] | None = None,
         if kind == "헷갈리는 쌍" and sorted(opts) != sorted(pair or []):
             raise QuizError(f"보기는 두 개념 이름 그대로여야 해요: {pair}")
         content, key = {"question": data["question"], "options": opts}, ans
+        return Quiz(kind, concept, content, key, expl, guess_probability(kind, content), notes=wrong_notes(notes, key))
     elif kind == "O/X":
         if truth is not None and bool(data["answer"]) != truth:
             raise QuizError(f"O/X 정답이 정한 것과 달라요 (정한 것 {'O' if truth else 'X'})")
@@ -268,6 +300,46 @@ def to_quiz(kind: str, concept: str, data: dict, pair: list[str] | None = None,
     return Quiz(kind, concept, content, key, expl, guess_probability(kind, content))
 
 
+NOTE_KINDS = ("용어 뜻", "헷갈리는 쌍", "틀린 설명")   # 오답 보기마다 설명이 붙는 종류 (#344)
+NOTE_MAX = 90   # 오답 설명 글자 수 상한. 지시는 50자 안팎이고, 해설 뒤에 붙으니 너무 길면 다시 낸다
+EXPLAIN_MAX_SENTENCES = 2   # 해설 문장 수 상한. 지시("두 문장까지")만으로는 세 문장이 자주 나왔다 (2026-12-03 실제 출제 6개 중 3개)
+# 오답 설명은 해설 뒤에 이어 붙는다. 이렇게 시작하면 무엇을 가리키는지 알 수 없다 (2026-12-03 실제 출제에서 지시를 어기고 나왔다)
+_POINTER_START = re.compile(r"^(그건|그것은|그것도|그거|이건|이것은|이 보기|이 설명|이 선택지)")
+
+
+def sentences(text: str) -> list[str]:
+    """문장으로 나눈다: 마침표·물음표·느낌표 뒤에 띄어쓰기가 오는 곳 (7.8% 같은 숫자는 나누지 않는다)."""
+    return [x for x in re.split(r"(?<=[.!?])\s+", (text or "").strip()) if x]
+
+
+def wrong_notes(notes: list, key: int) -> list[str]:
+    """보기마다 오답 설명을 다듬어 검사한다 (#344): 오답 보기는 모두 있어야 하고 NOTE_MAX 자 이하의 한 문장,
+    '그건' 같은 가리킴말로 시작하지 않는다. 정답 보기는 빈 글자."""
+    out = [str(n or "").strip() for n in notes]
+    out[key] = ""
+    for i, n in enumerate(out):
+        if i == key:
+            continue
+        if not n:
+            raise QuizError("오답 보기마다 설명(*_why)을 써야 해요")
+        if len(n) > NOTE_MAX:
+            raise QuizError(f"오답 설명이 너무 길어요 ({len(n)}자, {NOTE_MAX}자까지): {n}")
+        if len(sentences(n)) > 1:
+            raise QuizError(f"오답 설명은 한 문장이어야 해요: {n}")
+        if _POINTER_START.match(n):
+            raise QuizError(f"오답 설명이 '그건' 같은 말로 시작해요. 해설 뒤에 붙으면 무엇인지 모른다: {n}")
+    return out
+
+
+def wrong_note(quiz: Quiz, answer) -> str | None:
+    """고른 보기가 오답이면 그 보기의 설명. 맞혔거나, 보기 고르기가 아니거나, 예전 문제라 설명이 없으면 None (#344)."""
+    if quiz.kind not in NOTE_KINDS or not quiz.notes or isinstance(answer, bool) or not isinstance(answer, int):
+        return None
+    if answer == quiz.key or not 0 <= answer < len(quiz.notes):
+        return None
+    return quiz.notes[answer] or None
+
+
 def fit_cases(q: Quiz, rng: random.Random) -> Quiz:
     """은행에 쌓인 사례 4개짜리 사례 분류를 사례 CASES 개로 줄인다 (#323). 두 바구니가 모두 남도록 뺄 사례를 고른다.
     다른 종류나 이미 CASES 개 이하면 그대로."""
@@ -286,7 +358,7 @@ def fit_cases(q: Quiz, rng: random.Random) -> Quiz:
 
 
 def _pick(notes: list[str] | None, order: list[int]) -> list[str] | None:
-    """사례 이유를 사례와 같은 순서로 (없거나 수가 맞지 않으면 None: 예전 문제는 이유가 없다)."""
+    """사례 이유·오답 설명을 사례·보기와 같은 순서로 (없거나 수가 맞지 않으면 None: 예전 문제는 설명이 없다)."""
     if not notes or len(notes) <= max(order, default=-1):
         return None
     return [notes[i] for i in order]
@@ -304,6 +376,7 @@ def shuffle(q: Quiz, rng: random.Random) -> Quiz:
     if q.kind in ("용어 뜻", "헷갈리는 쌍", "틀린 설명"):
         o = order(len(c["options"]))
         c["options"], key = [q.content["options"][i] for i in o], o.index(q.key)
+        return Quiz(q.kind, q.concept, c, key, q.explanation, q.guess_p, dict(q.extra), _pick(q.notes, o))   # #344
     elif q.kind == "칩 빈칸":
         o = order(len(c["chips"]))
         c["chips"], key = [q.content["chips"][i] for i in o], [o.index(k) for k in q.key]
@@ -348,6 +421,7 @@ def claims(q: Quiz) -> list[tuple[str, bool]]:
     - 용어 뜻: 보기마다 "개념의 뜻: 보기" (정답만 참) / 틀린 설명: 보기 그대로 (정답 보기만 거짓)
     - 사례 분류: 사례마다 두 바구니 모두 "사례 → 바구니". 고른 바구니만 참 (두 바구니에 다 들어가는 사례를 거른다, #237 리뷰)
     - O/X: 문장 그대로. 정답이 O 면 참, X 면 거짓 (#316)
+    - 용어 뜻·틀린 설명: 오답 보기마다 "답이 아닌 이유" 도 참이어야 한다 (#344)
     - 해설이 있으면 "해설: …" 도 참이어야 한다 (보기는 맞는데 해설이 틀린 퀴즈를 거른다, #237 리뷰)"""
     c = q.content
     if q.kind == "칩 빈칸":
@@ -374,6 +448,10 @@ def claims(q: Quiz) -> list[tuple[str, bool]]:
         out = [(c["statement"], q.key == 0)]
     else:
         raise QuizError(f"검사하지 않는 종류: {q.kind}")
+    if q.kind in ("용어 뜻", "틀린 설명"):   # 오답 설명도 맞는 말이어야 한다 (#344)
+        what = f"'{q.concept}'의 뜻이" if q.kind == "용어 뜻" else f"'{q.concept}'에 대한 틀린 설명이"
+        out += [(f"보기 '{o}' 가 {what} 아닌 이유: {n}", True)
+                for o, n in zip(c["options"], q.notes or [], strict=False) if n]
     if q.explanation.strip():
         out.append((f"해설: {q.explanation.strip()}", True))
     return out

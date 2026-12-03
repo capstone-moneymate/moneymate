@@ -14,7 +14,7 @@ const SCRIPT: {
   quiz: TutorQuizEvent
   key: number | number[]
   explanation: string
-  /** 사례 분류의 사례 이유 (#331) */
+  /** 사례 분류의 사례 이유 (#331), 보기 고르기의 보기마다 오답 설명 (정답 보기는 빈 글자, #344) */
   notes?: string[]
 }[] = [
   {
@@ -47,7 +47,12 @@ const SCRIPT: {
       guess_p: 0.333,
     },
     key: 0,
-    explanation: '거래량이나 대주주 지분과는 다른 말이에요.',
+    explanation: '이미 발행해 남아 있는 주식을 모두 센 수라서, 소각하면 줄고 새로 발행하면 늘어요.',
+    notes: [
+      '',
+      '하루에 거래된 주식 수는 거래량이라 날마다 달라져요.',
+      '대주주가 가진 주식은 전체 중 일부만 센 거예요.',
+    ],
   },
   {
     quiz: {
@@ -61,7 +66,9 @@ const SCRIPT: {
       guess_p: 0.5,
     },
     key: 0,
-    explanation: 'PBR 은 주가를 주당순자산으로 나눈 값이에요.',
+    explanation:
+      'PER 은 주가가 한 주가 버는 이익의 몇 배인지 봐서, 주가 ÷ 주당순이익으로 계산해요.',
+    notes: ['', 'PBR 은 이익이 아니라 회사가 가진 순자산과 주가를 비교해요.'],
   },
   {
     quiz: {
@@ -79,7 +86,13 @@ const SCRIPT: {
       guess_p: 0.333,
     },
     key: 2,
-    explanation: '소각은 주식 수를 바꿀 뿐 매출과는 관계가 없어요.',
+    explanation:
+      '소각은 이미 있는 주식을 없애는 일이라 주식 수만 바뀌고, 물건을 판 돈인 매출은 그대로예요.',
+    notes: [
+      '소각하면 없앤 만큼 전체 주식 수가 줄어서 맞는 설명이에요.',
+      '주식 수가 줄면 남은 주주의 몫이 커져서 맞는 설명이에요.',
+      '',
+    ],
   },
   {
     quiz: {
@@ -191,6 +204,8 @@ export const mockTutorAnswer = async (
   if (quiz.kind === '사례 분류' && Array.isArray(answer) && Array.isArray(key)) {
     graded.parts = key.map((k, i) => answer[i] === k)
     if (notes) graded.notes = notes
+  } else if (typeof answer === 'number' && answer !== key && notes?.[answer]) {
+    graded.note = notes[answer] // 보기 고르기를 틀리면 고른 보기의 설명 (#344)
   }
   const next: TutorEvent =
     at + 1 < SCRIPT.length ? SCRIPT[at + 1].quiz : { type: 'done', by: 'go_main' }

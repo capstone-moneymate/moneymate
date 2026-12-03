@@ -21,7 +21,7 @@ interface StepFrameProps {
    */
   confidence?: ConfidenceProps
   /** 채점 결과. 있으면 아래 칸이 초록(맞음)·빨강(틀림)으로 바뀌고 해설을 버튼 위에 보여 준다 */
-  feedback?: { result: AnswerResult; correctText?: string }
+  feedback?: { result: AnswerResult; correctText?: string; wrongNote?: string }
   /** 내용을 세로 가운데에 둔다 (말풍선 없는 대기 화면, #325) */
   center?: boolean
 }

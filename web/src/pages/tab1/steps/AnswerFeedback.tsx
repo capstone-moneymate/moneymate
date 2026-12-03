@@ -4,13 +4,15 @@ interface AnswerFeedbackProps {
   result: AnswerResult
   /** 틀렸을 때 보여 줄 정답 문장 */
   correctText?: string
+  /** 틀렸을 때 고른 보기가 왜 틀렸는지 한 문장 (튜터 보기 고르기, #344) */
+  wrongNote?: string
 }
 
 /**
  * 코드 채점 단계(퀴즈·인과 순서·차트)의 맞음·틀림 + 해설.
  * 학습 화면 아래에서 올라오는 색 칸(StepFrame 의 feedback) 안에 들어간다 (UI 시안 app.html 의 .verdict·.why)
  */
-export const AnswerFeedback = ({ result, correctText }: AnswerFeedbackProps) => {
+export const AnswerFeedback = ({ result, correctText, wrongNote }: AnswerFeedbackProps) => {
   const ok = result.isCorrect === true
   // 차트 문제 해설 끝의 "계산: …" 줄은 코드가 붙인 계산식이라 따로 한 줄로 보여 준다 (#327)
   const [why, calc] = (result.explanation ?? '').split(/\n(?=계산:)/)
@@ -27,7 +29,8 @@ export const AnswerFeedback = ({ result, correctText }: AnswerFeedbackProps) => 
             <br />
           </>
         )}
-        {why}
+        {/* 틀렸을 때 고른 보기가 왜 틀렸는지 한 문장을 해설 뒤에 이어 붙인다 (같은 글자, #344) */}
+        {!ok && wrongNote ? `${why} ${wrongNote}` : why}
         {calc && <span className="mt-1.5 block text-[13.5px] font-bold opacity-80">{calc}</span>}
       </p>
     </div>

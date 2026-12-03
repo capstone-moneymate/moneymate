@@ -453,7 +453,7 @@ def grade(s: Session, response, confidence, response_ms: int | None = None,
     p = s.mastery.answer(s.user, q, response, correct, confidence, response_ms=response_ms,
                          answer_changes=answer_changes, parts=parts)
     s.log[-1]["result"] = {"correct": correct, "confidence": confidence}
-    s.events.append(graded_event(q, correct, parts))
+    s.events.append(graded_event(q, correct, parts, response))
     s.pending, s.status = None, "running"
     try:
         # 지금 상태(ready_concepts 와 같은 내용)를 같이 넘긴다. 없으면 튜터가 퀴즈 두 개마다 상태 확인을 따로 불러
@@ -468,7 +468,7 @@ def grade(s: Session, response, confidence, response_ms: int | None = None,
     return s
 
 
-def graded_event(q: qz.Quiz, correct: bool, parts: list[bool] | None = None) -> dict:
+def graded_event(q: qz.Quiz, correct: bool, parts: list[bool] | None = None, response=None) -> dict:
     # 채점 뒤에는 정답을 보여 줘도 된다 (화면이 어느 보기가 맞는지 표시). 퀴즈 이벤트에는 정답이 없다
     graded = {"type": "graded", "concept": q.concept, "kind": q.kind, "correct": correct, "key": q.key,
               "explanation": q.explanation}
@@ -476,6 +476,8 @@ def graded_event(q: qz.Quiz, correct: bool, parts: list[bool] | None = None) -> 
         graded["parts"] = parts
         if q.notes:
             graded["notes"] = q.notes
+    if note := qz.wrong_note(q, response):   # 보기 고르기: 고른 오답의 설명 (예전 문제는 없다, #344)
+        graded["note"] = note
     return graded
 
 

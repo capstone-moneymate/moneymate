@@ -154,7 +154,7 @@ def insert(conn, q: qz.Quiz, key: Key) -> int:
          json.dumps(list(key.terms), ensure_ascii=False) if key.terms else None,
          key.variant, json.dumps(q.content, ensure_ascii=False), json.dumps(q.key, ensure_ascii=False),
          q.explanation, q.guess_p, desc_hash(key.desc),
-         json.dumps(q.notes, ensure_ascii=False) if q.notes else None)).fetchone()   # 사례 이유 (015, #331)
+         json.dumps(q.notes, ensure_ascii=False) if q.notes else None)).fetchone()   # 사례 이유·오답 설명 (015, #331·#344)
     return bank_id
 
 
@@ -226,7 +226,7 @@ class BankQuizMaker:
             rows = [r for r in rows if not qz.answer_in_case(r[1])]
         if rows:
             bank_id, content, answer_key, explanation, guess_p, notes = self.rng.choice(rows)
-            q = qz.Quiz(kind, concept, content, answer_key, explanation, guess_p, notes=notes or None)   # 사례 이유 (#331)
+            q = qz.Quiz(kind, concept, content, answer_key, explanation, guess_p, notes=notes or None)   # 사례 이유·오답 설명 (#331·#344)
             q = qz.shuffle(qz.fit_cases(q, self.rng), self.rng)   # 예전 사례 4개 문제는 3개로 (#323)
             q.extra["bank_id"] = bank_id
             # 마지막 안 푼 문제를 꺼냈다 (문제 글이 같은 것은 하나로 센다): 다음 것을 뒤에서 만들어 둔다

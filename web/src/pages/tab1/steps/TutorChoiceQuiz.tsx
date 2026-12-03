@@ -30,6 +30,7 @@ const GUIDE: Record<TutorChoiceKind, string> = {
 /**
  * 개념 단계 화면 A: 보기 고르기 (용어 뜻, 헷갈리는 쌍, 틀린 설명, O/X).
  * 간단 퀴즈(QuizView)와 같은 모양: 고르고 [헷갈려요]/[확실해요] → 정답·해설 → 다음.
+ * 틀리면 해설 뒤에 고른 보기가 왜 틀렸는지 한 문장(graded.note)을 이어 붙인다 (#344, 예전 문제는 없다)
  * O/X 는 보기 두 개를 크게 나란히 둔다
  */
 export const TutorChoiceQuiz = ({
@@ -65,8 +66,9 @@ export const TutorChoiceQuiz = ({
       feedback={
         graded
           ? {
+              // "정답: …" 줄은 넣지 않는다: 위 보기에서 정답이 파랗게 보인다 (#344)
               result: tutorResult(graded),
-              correctText: key !== null ? content.options[key] : undefined,
+              wrongNote: graded.note,
             }
           : undefined
       }
