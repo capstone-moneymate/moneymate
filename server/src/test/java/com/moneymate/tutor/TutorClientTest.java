@@ -60,10 +60,10 @@ class TutorClientTest {
                 .andExpect(method(HttpMethod.POST))
                 .andExpect(content().json("""
                         {"user_id":"11111111-2222-3333-4444-555555555555","answer":[0,1],"confidence":2,
-                         "response_ms":4200,"answer_changes":1}"""))
+                         "response_ms":4200,"answer_changes":1,"case_confidence":[1,2]}"""))
                 .andRespond(withSuccess(STATE.replace("waiting", "done"), MediaType.APPLICATION_JSON));
 
-        assertThat(client.answer("abc", USER, List.of(0, 1), 2, 4200, 1).status()).isEqualTo("done");
+        assertThat(client.answer("abc", USER, List.of(0, 1), 2, 4200, 1, List.of(1, 2)).status()).isEqualTo("done");
         server.verify();
     }
 
@@ -81,7 +81,7 @@ class TutorClientTest {
     void rejectedSessionRaises() {
         server.expect(requestTo("http://judge/tutor/abc/answer")).andRespond(withStatus(HttpStatus.NOT_FOUND));
 
-        assertThatThrownBy(() -> client.answer("abc", USER, 0, null, null, null))
+        assertThatThrownBy(() -> client.answer("abc", USER, 0, null, null, null, null))
                 .isInstanceOf(HttpClientErrorException.NotFound.class);
         server.verify();
     }

@@ -1,10 +1,22 @@
-import type { TutorAnswer, TutorEvent, TutorQuizEvent, TutorState } from '@/types/tutor'
+import type {
+  TutorAnswer,
+  TutorEvent,
+  TutorGradedEvent,
+  TutorQuizEvent,
+  TutorState,
+} from '@/types/tutor'
 
 /**
  * 개념 단계 튜터 목 데이터 (가짜 값). 화면 A·B 7종류를 차례로 한 번씩 내고 끝난다.
  * 정답(key)은 서버처럼 퀴즈 이벤트에는 없고, 답을 낸 뒤 graded 에만 담는다.
  */
-const SCRIPT: { quiz: TutorQuizEvent; key: number | number[]; explanation: string }[] = [
+const SCRIPT: {
+  quiz: TutorQuizEvent
+  key: number | number[]
+  explanation: string
+  /** 사례 분류의 사례 이유 (#331), 보기 고르기의 보기마다 오답 설명 (정답 보기는 빈 글자, #344) */
+  notes?: string[]
+}[] = [
   {
     quiz: {
       type: 'quiz',
@@ -35,7 +47,12 @@ const SCRIPT: { quiz: TutorQuizEvent; key: number | number[]; explanation: strin
       guess_p: 0.333,
     },
     key: 0,
-    explanation: '거래량이나 대주주 지분과는 다른 말이에요.',
+    explanation: '이미 발행해 남아 있는 주식을 모두 센 수라서, 소각하면 줄고 새로 발행하면 늘어요.',
+    notes: [
+      '',
+      '하루에 거래된 주식 수는 거래량이라 날마다 달라져요.',
+      '대주주가 가진 주식은 전체 중 일부만 센 거예요.',
+    ],
   },
   {
     quiz: {
@@ -49,7 +66,9 @@ const SCRIPT: { quiz: TutorQuizEvent; key: number | number[]; explanation: strin
       guess_p: 0.5,
     },
     key: 0,
-    explanation: 'PBR 은 주가를 주당순자산으로 나눈 값이에요.',
+    explanation:
+      'PER 은 주가가 한 주가 버는 이익의 몇 배인지 봐서, 주가 ÷ 주당순이익으로 계산해요.',
+    notes: ['', 'PBR 은 이익이 아니라 회사가 가진 순자산과 주가를 비교해요.'],
   },
   {
     quiz: {
@@ -67,7 +86,13 @@ const SCRIPT: { quiz: TutorQuizEvent; key: number | number[]; explanation: strin
       guess_p: 0.333,
     },
     key: 2,
-    explanation: '소각은 주식 수를 바꿀 뿐 매출과는 관계가 없어요.',
+    explanation:
+      '소각은 이미 있는 주식을 없애는 일이라 주식 수만 바뀌고, 물건을 판 돈인 매출은 그대로예요.',
+    notes: [
+      '소각하면 없앤 만큼 전체 주식 수가 줄어서 맞는 설명이에요.',
+      '주식 수가 줄면 남은 주주의 몫이 커져서 맞는 설명이에요.',
+      '',
+    ],
   },
   {
     quiz: {
@@ -111,14 +136,18 @@ const SCRIPT: { quiz: TutorQuizEvent; key: number | number[]; explanation: strin
         cases: [
           '사들인 자기 주식을 없앴다',
           '사들인 자기 주식을 금고에 보관했다',
-          '자사주를 매입한 뒤 모두 소각했다',
           '현금 배당을 했다',
         ],
       },
-      guess_p: 0.063,
+      guess_p: 0.125,
     },
-    key: [0, 1, 0, 1],
+    key: [0, 1, 1],
     explanation: '없앤 경우만 발행주식 총수가 줄어요. 보관한 자사주는 그대로 남아 있어요.',
+    notes: [
+      '없앤 주식은 더는 세지 않아서 주식 수가 줄어요.',
+      '금고에 둔 자사주도 이미 발행된 주식이라 수는 그대로예요.',
+      '배당은 이익을 나눠 줄 뿐 주식을 없애지 않아요.',
+    ],
   },
 ]
 
@@ -162,14 +191,21 @@ export const mockTutorAnswer = async (
   const saved = sessions.get(sessionId)
   if (saved === undefined || saved.at >= SCRIPT.length) throw new Error('기다리는 퀴즈가 없어요')
   const { at } = saved
-  const { quiz, key, explanation } = SCRIPT[at]
-  const graded: TutorEvent = {
+  const { quiz, key, explanation, notes } = SCRIPT[at]
+  const graded: TutorGradedEvent = {
     type: 'graded',
     concept: quiz.concept,
     kind: quiz.kind,
     correct: JSON.stringify(answer) === JSON.stringify(key),
     key,
     explanation,
+  }
+  // 사례 분류는 서버처럼 사례마다 맞았는지와 이유를 더 준다 (#331)
+  if (quiz.kind === '사례 분류' && Array.isArray(answer) && Array.isArray(key)) {
+    graded.parts = key.map((k, i) => answer[i] === k)
+    if (notes) graded.notes = notes
+  } else if (typeof answer === 'number' && answer !== key && notes?.[answer]) {
+    graded.note = notes[answer] // 보기 고르기를 틀리면 고른 보기의 설명 (#344)
   }
   const next: TutorEvent =
     at + 1 < SCRIPT.length ? SCRIPT[at + 1].quiz : { type: 'done', by: 'go_main' }

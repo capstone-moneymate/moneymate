@@ -182,6 +182,32 @@ def test_step_rows(offline):
     assert rows[0]["answer"] is None
 
 
+def test_chart_explanation_gets_calc_line(offline):
+    # 해설 끝에 코드 계산 한 줄 (#327). 가짜 가격: 앞 29일 거래량 1000, 마지막 날 3000 → 3000 ÷ 1000 = 3.0배
+    rows = cp.step_rows(good_card(offline), seed="s")
+    last = date.fromisoformat(str(offline.iloc[-1].market_date))
+    assert rows[3]["answer"]["explanation"] == (
+        f"3배였어요.\n계산: {last.month}월 {last.day}일 거래량 3,000주 ÷ 직전 29거래일 평균 1,000주 ≈ 3.0배")
+
+
+def test_calc_line_by_metric():
+    # 손계산: 14,950원 → 16,120원 = (16,120 − 14,950) ÷ 14,950 = 7.826% → +7.8% (배포 삼성중공업 11/24~12/1 차트 문제 모양)
+    pts = [{"date": "2026-11-24", "close": 14950.0, "volume": 10}, {"date": "2026-11-25", "close": 14200.0, "volume": 30},
+           {"date": "2026-11-26", "close": 13900.0, "volume": 30}, {"date": "2026-12-01", "close": 16120.0, "volume": 20}]
+    ret = cp.calc_line("010140", {"metric": "return_pct", "start_date": "2026-11-24", "end_date": "2026-12-01"}, {"points": pts})
+    assert ret == "계산: 11월 24일 종가 14,950원 → 12월 1일 종가 16,120원, (16,120원 − 14,950원) ÷ 14,950원 ≈ +7.8%"
+    # 거래량이 가장 많은 날: 30 이 두 날이면 이른 날
+    top = cp.calc_line("010140", {"metric": "top_volume_date", "start_date": "2026-11-24", "end_date": "2026-12-01"}, {"points": pts})
+    assert top == "계산: 기간 중 거래량이 가장 많은 날은 11월 25일 (30주)"
+    # 지수는 원 없이 소수 2자리까지, rsi 는 붙이지 않는다
+    idx = cp.calc_line("KS11", {"metric": "return_pct"}, {"points": [{"date": "2026-11-24", "close": 2500.5, "volume": 1},
+                                                                      {"date": "2026-11-25", "close": 2525.5, "volume": 1}]})
+    assert idx == "계산: 11월 24일 종가 2,500.5 → 11월 25일 종가 2,525.5, (2,525.5 − 2,500.5) ÷ 2,500.5 ≈ +1.0%"
+    assert cp.calc_line("010140", {"metric": "rsi"}, {"points": pts}) is None
+    # 이미 붙어 있으면 다시 붙이지 않는다
+    assert cp.with_calc("해설.\n" + ret, "010140", {"metric": "return_pct"}, {"points": pts}) == "해설.\n" + ret
+
+
 def test_judgement_concept_ids_include_chain(offline):
     # 탭 3 에 같은 개념으로 쌓이게: 판단 단계 content.concept_ids 에 answer.chain 개념이 모두 들어간다 (B 요청)
     card = good_card(offline)

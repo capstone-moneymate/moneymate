@@ -2,14 +2,13 @@ import { useMutation, useQuery } from '@tanstack/react-query'
 import { apiClient, USE_MOCK } from '@/api/client'
 import { mockTutorAnswer, mockTutorGet, mockTutorStart } from '@/api/mocks/tutor'
 import { getUserId } from '@/lib/userId'
-import type { AnswerMeta } from '@/types/card'
-import type { TutorAnswer, TutorState } from '@/types/tutor'
+import type { TutorAnswer, TutorAnswerMeta, TutorState } from '@/types/tutor'
 
 /**
  * 개념 단계 튜터 API (server tutor 패키지 → 채점 서버 /tutor, docs/modules/tutor_server_api.md).
  * VITE_USE_MOCK 이 'false' 가 아니면 목 데이터.
  * - 시작: POST /api/tutor/start {userId, cardId} → 첫 퀴즈(또는 끝)까지의 이벤트
- * - 답:   POST /api/tutor/{sessionId}/answer {userId, answer, confidence, responseMs, answerChanges}
+ * - 답:   POST /api/tutor/{sessionId}/answer {userId, answer, confidence, responseMs, answerChanges, caseConfidence?}
  *         → 채점(graded) + 다음 퀴즈(또는 끝)까지의 새 이벤트
  * - 상태: GET /api/tutor/{sessionId}?userId= → 지금까지의 이벤트 전부. 답의 응답을 못 받았을 때 서버가 그 답을
  *         받았는지 맞춰 보는 데 쓴다 (다시 내면 다음 문제로 채점될 수 있어서, #243 리뷰)
@@ -36,7 +35,7 @@ const answerTutor = async ({
 }: {
   sessionId: string
   answer: TutorAnswer
-  meta: AnswerMeta
+  meta: TutorAnswerMeta
 }): Promise<TutorState> => {
   if (USE_MOCK) return mockTutorAnswer(sessionId, answer)
   const { data } = await apiClient.post<TutorState>(
@@ -68,13 +67,22 @@ export const prefetchTutor = (cardId: string): void => {
   prefetched.set(key, { at: Date.now(), promise })
 }
 
-/** 미리 시작해 둔 세션이 있으면 가져가고(지운다), 없거나 그게 실패했으면 지금 시작한다 */
-const takeOrStartTutor = (cardId: string): Promise<TutorState> => {
+/**
+ * 미리 시작해 둔 세션이 있으면 가져가고(지운다), 없거나 그게 실패했으면 지금 시작한다.
+ * 가져간 뒤 상태(GET)를 한 번 부른다. 서버는 이것으로 "화면이 개념 단계에 들어왔다"를 알고, 사용자가 첫 문제를 푸는 동안
+ * 다음 문제를 미리 준비한다 (worker tutor/speculate.py). 카드뉴스만 보고 나간 세션에는 그 비용을 쓰지 않으려는 것이다.
+ * 응답은 쓰지 않고, 실패해도 그대로 간다 (그때는 답을 낸 뒤 전처럼 준비한다)
+ */
+const takeOrStartTutor = async (cardId: string): Promise<TutorState> => {
   const key = prefetchKey(cardId)
   const hit = prefetched.get(key)
   prefetched.delete(key)
-  if (!hit || Date.now() - hit.at >= PREFETCH_TTL_MS) return startTutor(cardId)
-  return hit.promise.catch(() => startTutor(cardId))
+  const state =
+    !hit || Date.now() - hit.at >= PREFETCH_TTL_MS
+      ? await startTutor(cardId)
+      : await hit.promise.catch(() => startTutor(cardId))
+  if (state.status === 'waiting') void fetchTutor(state.sessionId).catch(() => {})
+  return state
 }
 
 /** 세션의 지금 상태 (이벤트 전부). 화면이 필요할 때만 직접 부른다 */

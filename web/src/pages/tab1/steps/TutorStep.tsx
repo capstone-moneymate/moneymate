@@ -2,10 +2,11 @@ import { useEffect, useState } from 'react'
 import axios from 'axios'
 import { fetchTutor, useTutorAnswer, useTutorStart } from '@/api/tutor'
 import { Mate } from '@/components/Mate'
+import { useLearnStore } from '@/store/learnStore'
 import type { ConceptStep } from '@/types/card'
-import type { AnswerMeta } from '@/types/card'
 import type {
   TutorAnswer,
+  TutorAnswerMeta,
   TutorEvent,
   TutorExplainEvent,
   TutorGradedEvent,
@@ -86,6 +87,13 @@ export const TutorStep = ({ cardId, step, onNext, nextLabel }: TutorStepProps) =
     }
   }, [fetchingNext, sessionForNext, firstForNext])
 
+  // 목표 개념을 결과 화면의 배운 개념 해시태그로 넘긴다 (#328)
+  const saveTargets = useLearnStore((s) => s.saveTargets)
+  const targets = start.data?.targets
+  useEffect(() => {
+    if (targets?.length) saveTargets(cardId, targets)
+  }, [cardId, targets, saveTargets])
+
   if (start.isPending) return <Waiting text="지금 아는 정도를 보고 첫 문제를 고르는 중이에요…" />
   const fallback = <ConceptView step={step} onNext={onNext} nextLabel={nextLabel} />
   // 시작할 때 모델이 실패하면 서버는 200 에 status 'error' 와 done 을 준다. 그때도 기존 개념 설명 (#243 리뷰)
@@ -134,7 +142,7 @@ export const TutorStep = ({ cardId, step, onNext, nextLabel }: TutorStepProps) =
     }
   }
 
-  const submit = (value: TutorAnswer, meta: AnswerMeta) => {
+  const submit = (value: TutorAnswer, meta: TutorAnswerMeta) => {
     if (unsure) {
       void reconcile() // 앞의 답이 서버에 들어갔는지 모른다: 다시 내지 않고 먼저 맞춘다
       return
@@ -216,7 +224,7 @@ interface QuizScreenProps {
     error: string | null
     onNext: () => void
   }
-  submit: (value: TutorAnswer, meta: AnswerMeta) => void
+  submit: (value: TutorAnswer, meta: TutorAnswerMeta) => void
 }
 
 /** 종류에 따라 화면 A·B. key={here} 로 문제마다 고른 답·시간을 새로 시작한다 */

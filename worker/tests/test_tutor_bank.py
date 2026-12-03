@@ -314,6 +314,26 @@ def test_same_text_with_other_id_counts_as_seen(conn, monkeypatch):
     assert a2 != a and gen.calls == []
 
 
+def test_sort_quiz_shown_cases_count_as_seen_in_other_rows(conn, monkeypatch):
+    """예전 사례 4개 줄은 3개로 줄여 낸다 (#323). 푼 3개를 다 품은 다른 줄도 푼 것으로 본다 (#332 리뷰)."""
+    w, _ = World(conn), FakeGenerate(monkeypatch)
+    s = w.session(w.card1, maker=maker_of(w))
+    key = bank.key_for(s, w.n("나"), "사례 분류")
+
+    def row(cases):
+        q = qz.Quiz("사례 분류", key.concept, {"baskets": ["예", "아니오"], "cases": cases}, [0, 1, 1, 1], "", 1 / 16)
+        return bank.insert(conn, q, key)
+
+    a, b, c = row(["가", "나", "다", "라"]), row(["가", "나", "다", "마"]), row(["바", "사", "아", "자"])
+    # a 를 꺼내 라를 빼고 가·나·다를 보여 줬다 (기록에는 보여 준 3개만, 순서는 섞여서)
+    w.conn.execute("""INSERT INTO concept_answers (user_id, node_id, source, quiz_kind, quiz, is_correct, bank_quiz_id)
+                      VALUES (%s::uuid, %s, 'tutor', '사례 분류', %s::jsonb, true, %s)""",
+                   (w.user, w.ids["나"], json.dumps({"baskets": ["예", "아니오"], "cases": ["다", "가", "나"]},
+                                                    ensure_ascii=False), a))
+    assert [r[0] for r in bank.unseen(conn, w.user, key)] == [c]   # b 는 가·나·다를 다 품어서 뺀다
+    assert b not in (a, c)
+
+
 def test_insert_skips_same_text(conn, monkeypatch):
     w, gen = World(conn), FakeGenerate(monkeypatch)
     s = w.session(w.card1, maker=maker_of(w))

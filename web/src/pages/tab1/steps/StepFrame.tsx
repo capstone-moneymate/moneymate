@@ -21,7 +21,9 @@ interface StepFrameProps {
    */
   confidence?: ConfidenceProps
   /** 채점 결과. 있으면 아래 칸이 초록(맞음)·빨강(틀림)으로 바뀌고 해설을 버튼 위에 보여 준다 */
-  feedback?: { result: AnswerResult; correctText?: string }
+  feedback?: { result: AnswerResult; correctText?: string; wrongNote?: string }
+  /** 내용을 세로 가운데에 둔다 (말풍선 없는 대기 화면, #325) */
+  center?: boolean
 }
 
 interface ConfidenceProps {
@@ -44,6 +46,7 @@ export const StepFrame = ({
   onButton,
   confidence,
   feedback,
+  center = false,
 }: StepFrameProps) => {
   const ok = feedback ? feedback.result.isCorrect === true : null
   const face: MateMood = ok === null ? (mood ?? 'think') : ok ? 'happy' : 'think'
@@ -51,7 +54,7 @@ export const StepFrame = ({
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <div className="min-h-0 flex-1 overflow-y-auto">
-        <div className="mm-l-body">
+        <div className={`mm-l-body ${center ? 'flex min-h-full flex-col justify-center' : ''}`}>
           {(badge || heading) && (
             <div className="mm-say">
               <Mate mood={face} />
@@ -61,7 +64,7 @@ export const StepFrame = ({
               </div>
             </div>
           )}
-          <div className="mt-3.5">{children}</div>
+          <div className={center ? '' : 'mt-3.5'}>{children}</div>
         </div>
       </div>
 

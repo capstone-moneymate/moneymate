@@ -8,25 +8,34 @@
 이벤트 (tutor/agent.py 가 만든다. 화면은 순서대로 그린다)
 - explain {concept, definition, detail, example} 짧은 설명. 정의·보충·예시 칸이 따로다 (example 은 빈 문자열일 수 있다)
 - quiz    {kind, concept, content, guess_p}      퀴즈. content 는 화면용이고 정답이 없다 (정답은 이 서버 메모리에만)
-- graded  {concept, kind, correct, key, explanation}  채점 결과. 답한 뒤라 정답(key)을 같이 준다
+- graded  {concept, kind, correct, key, explanation}  채점 결과. 답한 뒤라 정답(key)을 같이 준다.
+          사례 분류는 parts(사례마다 맞았는지)와 notes(사례마다 이유, 예전 문제는 없음)를 더 준다 (#331)
+          보기 고르기(용어 뜻·틀린 설명·헷갈리는 쌍)를 틀리면 note(고른 보기가 왜 틀렸는지, 예전 문제는 없음)를 더 준다 (#344)
 - done    {by}                                    끝 (go_main: 본 문제로 / quiz_limit / call_limit / no_tool / stop:오류 / no_targets)
 응답의 events 는 이번 요청에서 새로 생긴 것만이다 (GET 은 전부).
 
 세션은 이 서버 메모리에 둔다 (SESSIONS). 서버를 다시 켜면 사라지고, 화면은 개념 단계를 건너뛰고 본 문제로 가면 된다.
 DB 연결은 알 확률을 읽고 답을 기록할 때만 잠깐 연다 (ShortConnMastery). 모델 호출은 한 요청에 여러 번이라 몇 초~수십 초 걸릴 수 있다.
 퀴즈는 문제 은행에서 꺼낸다 (tutor/bank.py 의 BankQuizMaker, 013). 그 사용자가 안 푼 문제가 없을 때만 그 자리에서 새로 만든다.
+
+미리 돌리기 (tutor/speculate.py, TUTOR_SPECULATE=1 일 때만): 사용자가 퀴즈를 푸는 동안 올 수 있는 답 네 가지마다 다음 행동을
+미리 받아 둔다. 답이 왔을 때 그 가정이 끝나 있으면 answer 의 응답에 다음 퀴즈까지 바로 담는다 (status waiting 또는 done).
+- 시작한 첫 퀴즈는 화면이 GET 을 한 번 부른 뒤에 미리 돌린다. 카드뉴스 화면이 미리 시작만 해 두고(prefetchTutor)
+  개념 단계에 안 들어오는 세션에는 비용을 쓰지 않으려는 것이다. 그다음 퀴즈부터는 퀴즈가 나갈 때 바로 시작한다
+- 못 쓰는 경우(꺼짐, 비용 여유 없음, 가정 실패, 확신 없이 온 답)에는 전과 똑같이 답 뒤에 그 자리에서 부른다
 """
 import logging
 import threading
 import uuid
 from datetime import datetime, timedelta, timezone
-from typing import Any
+from typing import Annotated, Any
 from uuid import UUID
 
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
 
 from tutor import agent as ag
+from tutor import speculate as sp
 from tutor.bank import BankQuizMaker
 from tutor.mastery import ShortConnMastery
 
@@ -43,6 +52,7 @@ class _Entry:
         self.s = s
         self.seen = 0
         self.lock = threading.Lock()   # 같은 세션에 답이 두 번 동시에 오지 않게
+        self.spec: sp.Speculation | None = None   # 지금 기다리는 퀴즈의 미리 돌리기 (없으면 None)
         self.touched = datetime.now(timezone.utc)
 
 
@@ -71,6 +81,21 @@ def _get(session_id: str, user_id: UUID) -> _Entry:
     return e
 
 
+def _speculate(e: _Entry) -> None:
+    """지금 기다리는 퀴즈의 미리 돌리기를 시작한다 (이미 했으면 그대로). e.lock 을 쥐고 부른다: 세션을 복사하는 동안 바뀌면 안 된다.
+    없어도 되는 기능이라 여기서 난 오류는 올리지 않는다."""
+    s = e.s
+    try:
+        if e.spec is not None:
+            if s.status == "waiting" and s.pending and e.spec.tool_use_id == s.pending[0]:
+                return
+            e.spec.cancel()   # 지난 퀴즈의 것
+            e.spec = None
+        e.spec = sp.start(s)
+    except Exception as ex:
+        log.warning("미리 돌리기를 시작하지 못했어요: %s", ex)
+
+
 class StartIn(BaseModel):
     user_id: UUID
     card_id: int
@@ -81,6 +106,8 @@ class AnswerIn(BaseModel):
     answer: Any = Field(description="고른 보기 번호(0부터), 칩 빈칸은 빈칸 순서대로 칩 번호, 짝 맞추기는 용어 순서대로 뜻 번호, "
                                     "사례 분류는 사례 순서대로 바구니 번호")
     confidence: int | None = Field(default=None, ge=1, le=2, description="1 헷갈려요, 2 확실해요. 없으면 비움")
+    case_confidence: list[Annotated[int, Field(ge=1, le=2)]] | None = Field(
+        default=None, description="사례 분류만: 사례 순서대로 1 헷갈려요 / 2 확실해요 (#331). 없으면 confidence 를 쓴다")
     response_ms: int | None = Field(default=None, ge=0)
     answer_changes: int | None = Field(default=None, ge=0)
 
@@ -152,14 +179,26 @@ def answer(session_id: str, req: AnswerIn) -> TutorOut:
             raise HTTPException(status_code=409, detail="기다리는 퀴즈가 없어요.")
         # 지금까지의 이벤트(뒤에서 만든 다음 퀴즈 포함)는 화면이 GET 으로 이미 받았다. 이 답의 응답에는 채점 결과만 담는다
         e.seen = len(e.s.events)
+        spec = e.spec if e.spec is not None and e.spec.tool_use_id == e.s.pending[0] else None
         try:
-            ag.grade(e.s, req.answer, req.confidence, response_ms=req.response_ms, answer_changes=req.answer_changes)
+            ag.grade(e.s, req.answer, req.confidence, response_ms=req.response_ms, answer_changes=req.answer_changes,
+                     case_confidence=req.case_confidence)
         except Exception as ex:   # 채점·기록 실패(DB 등): 기록 전이면 새 이벤트 없이 waiting 그대로,
                                   # 기록 뒤 상태 읽기에서 실패했으면 graded 와 done(stop:...) 으로 끝난 세션을 돌려준다
             log.warning("답을 채점하지 못했어요 (세션 %s): %s", session_id, ex)
+            if spec is not None and e.s.status != "waiting":   # 세션이 끝났다: 미리 돌리던 것도 멈춘다
+                spec.cancel()
+                e.spec = None
             return _out(session_id, e)
+        e.spec = None
+        # 미리 돌려 둔 가정이 이미 끝났으면 여기서 붙여, 이 응답에 다음 퀴즈(또는 끝)까지 담는다. 화면이 기다리지 않는다
+        took = _take(session_id, spec, e.s, wait=False)
+        if took:
+            _speculate(e)
+            return _out(session_id, e)   # graded + 다음 이벤트, status waiting 또는 done
         out = _out(session_id, e)   # graded 만, status running
-        threading.Thread(target=_resume, args=(session_id, e), daemon=True).start()
+        # took 이 None 이면 그 가정이 아직 도는 중이다: 뒤에서 끝나기를 기다렸다 붙인다. False 면 전처럼 그 자리에서 부른다
+        threading.Thread(target=_resume, args=(session_id, e, spec if took is None else None), daemon=True).start()
         background = True           # 잠금은 _resume 이 푼다
         return out
     finally:
@@ -167,16 +206,40 @@ def answer(session_id: str, req: AnswerIn) -> TutorOut:
             e.lock.release()
 
 
-def _resume(session_id: str, e: _Entry) -> None:
+def _take(session_id: str, spec: sp.Speculation | None, s: ag.Session, wait: bool) -> bool | None:
+    """미리 돌려 둔 결과를 세션에 붙인다 (speculate.Speculation.take). 미리 돌리기가 없거나 오류면 False."""
+    if spec is None:
+        return False
     try:
-        ag.resume(e.s)
+        took = spec.take(s, wait=wait)
+    except Exception as ex:
+        log.warning("미리 돌린 결과를 쓰지 못했어요 (세션 %s): %s", session_id, ex)
+        return False
+    if took is not None:
+        log.info("미리 돌리기 %s (세션 %s, 퀴즈 %d)", "적중" if took else "못 씀", session_id, s.quizzes)
+    return took
+
+
+def _resume(session_id: str, e: _Entry, spec: sp.Speculation | None = None) -> None:
+    try:
+        if not _take(session_id, spec, e.s, wait=True):
+            ag.resume(e.s)
     except Exception as ex:   # 다음 모델 호출이 실패했다: agent 가 세션을 error 로 끝내고 done(stop:...) 이벤트를 남겼다
         log.warning("튜터를 이어 가지 못했어요 (세션 %s): %s", session_id, ex)
     finally:
+        _speculate(e)   # 다음 퀴즈가 나갔으면 그 퀴즈의 미리 돌리기를 시작한다
         e.touched = datetime.now(timezone.utc)
         e.lock.release()
 
 
 @router.get("/{session_id}", response_model=TutorOut)
 def get(session_id: str, user_id: UUID) -> TutorOut:
-    return _out(session_id, _get(session_id, user_id), all_events=True)
+    e = _get(session_id, user_id)
+    # 화면이 이 세션을 보고 있다: 기다리는 퀴즈가 있고 아직 안 했으면 미리 돌리기를 시작한다 (첫 퀴즈는 여기서 시작된다).
+    # 답을 처리하는 중(잠금)이면 건너뛴다. 그쪽이 끝날 때 시작한다
+    if sp.enabled() and e.s.status == "waiting" and e.spec is None and e.lock.acquire(blocking=False):
+        try:
+            _speculate(e)
+        finally:
+            e.lock.release()
+    return _out(session_id, e, all_events=True)

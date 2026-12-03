@@ -499,6 +499,23 @@
   .mm-flip-in.on {
     transform: rotateY(180deg);
   }
+  /* 아직 뒤집어 보지 않은 카드: 가끔 살짝 넘겨졌다 돌아와서 뒤집을 수 있다고 알려 준다 */
+  .mm-flip-in.nudge {
+    animation: mm-nudge 3.6s var(--ease-out) 0.8s infinite;
+  }
+  @keyframes mm-nudge {
+    0%,
+    64%,
+    100% {
+      transform: rotateY(0deg);
+    }
+    76% {
+      transform: rotateY(20deg);
+    }
+    88% {
+      transform: rotateY(-4deg);
+    }
+  }
   .mm-flip-in:focus-visible {
     outline: 3px solid var(--color-blue);
     outline-offset: 3px;
@@ -526,9 +543,12 @@
     transform: rotateY(180deg);
     background: var(--color-butter-soft);
     border-color: #f6df9e;
+    display: flex;
+    flex-direction: column;
   }
   .mm-face-scroll {
-    height: 100%;
+    flex: 1;
+    min-height: 0;
     overflow-y: auto;
   }
   .mm-face-back {
@@ -549,19 +569,21 @@
     background: #fff;
     color: var(--color-butter-ink);
   }
-  .mm-face-turn {
-    position: absolute;
-    right: 18px;
-    top: 25px;
-    border-radius: 99px;
-    padding: 5px 11px;
-    font-size: 13px;
+  /* 카드 맨 위 안내 띠: 누르면 뒤집힌다는 것을 알려 준다 (높이는 CardNewsPage 의 STRIP 과 같아야 한다) */
+  .mm-face-strip {
+    flex: 0 0 48px;
+    height: 48px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    font-size: 15px;
     font-weight: 800;
-    background: var(--color-mist);
-    color: var(--color-sub);
+    background: var(--color-blue-soft);
+    color: var(--color-blue-ink);
   }
-  .mm-face.back .mm-face-turn {
-    background: #fff;
+  .mm-face.back .mm-face-strip {
+    background: #ffe9a6;
     color: var(--color-butter-ink);
   }
   .mm-face h2 {
@@ -689,7 +711,8 @@
     .mm-wave,
     .mm-dot,
     .mm-nstage-mate,
-    .mm-nstage-mate svg {
+    .mm-nstage-mate svg,
+    .mm-flip-in.nudge {
       animation: none;
     }
     .mm-nstage,
@@ -1041,6 +1064,17 @@
     font-size: 13px;
     font-weight: 800;
     margin-left: 1px;
+  }
+  /* 결과 화면: 종합 점수는 위에 크게 한 칸, 나머지 두 칸은 아래에 나란히 (#328) */
+  .mm-scores.stack {
+    grid-template-columns: 1fr 1fr;
+  }
+  .mm-scores.stack .mm-score.main {
+    grid-column: 1 / -1;
+    padding: 16px 6px 14px;
+  }
+  .mm-scores.stack .mm-score.main dd {
+    font-size: 44px;
   }
   .mm-did {
     display: grid;
@@ -1640,24 +1674,6 @@
     font-weight: 800;
   }
 
-  /* 잘 모르겠어요로 답을 봤을 때의 노란 칸 */
-  .mm-l-foot.hm {
-    border-radius: 24px 24px 0 0;
-    padding-top: 18px;
-    animation: mm-sheet-up 0.35s var(--ease-out) both;
-    background: var(--color-butter-soft);
-  }
-  .mm-l-foot.hm .mm-verdict {
-    color: var(--color-butter-ink);
-  }
-  .mm-opt.shown {
-    background: var(--color-blue-soft);
-    border-color: #c9dfff;
-  }
-  .mm-opt.shown .k {
-    background: var(--color-blue);
-    color: #fff;
-  }
   .mm-stmt {
     margin-top: 14px;
     padding: 16px 18px;

@@ -1,4 +1,5 @@
 """튜터 에이전트 반복: 도구 실행, 퀴즈에서 멈추고 답으로 이어가기, 상한. 모델 응답은 미리 정한 가짜다."""
+import json
 from types import SimpleNamespace
 
 import pytest
@@ -285,6 +286,28 @@ def test_start_and_answer_carry_current_state(monkeypatch, no_guard):
     assert res["state"]["targets"][0]["concept"] == "주당순이익"
 
 
+def test_state_carries_quizzes_left(monkeypatch):
+    # 상한까지 남은 퀴즈 수를 상태에 넣는다: 튜터가 대화를 보고 세다가 틀려, 퀴즈가 남았는데 끝내려다 거절당했다
+    import json
+    fake_quiz(monkeypatch)
+    calls = script(monkeypatch,
+                   ("tool_use", [tool_use("ask_quiz", concept="주당순이익", kind="용어 뜻")]),
+                   ("tool_use", [tool_use("go_main")]),          # 목표와 퀴즈가 남았다: 거절된다
+                   ("tool_use", [tool_use("ask_quiz", concept="주당순이익", kind="O/X")]))
+    s = session()
+    s.max_quizzes = 3
+    assert ag.tool_ready(s)["quizzes_left"] == 3
+    s = ag.start(s)
+    assert '"quizzes_left": 3' in calls[0]["messages"][0]["content"]          # 처음 상태
+    s = ag.answer(s, 1, "확신해요")
+    answered = json.loads(calls[1]["messages"][-1]["content"][0]["content"])
+    assert answered["state"]["quizzes_left"] == 2                              # 답 결과의 상태
+    refused = calls[2]["messages"][-1]["content"][0]["content"]
+    assert "남은 퀴즈 2개" in refused and '"quizzes_left": 2' in refused        # 끝내기 거절 글의 상태
+    assert s.status == "waiting" and ag.tool_ready(s)["quizzes_left"] == 1
+    assert "quizzes_left" in ag.SYSTEM
+
+
 # --- 물어야 할 목표 (#289) ---
 
 @pytest.fixture
@@ -356,3 +379,25 @@ def test_tie_goes_to_target_that_other_targets_need():
     chain = ag.ConceptMap(["가", "나", "다"], {}, [("가", "나", 3), ("나", "다", 3)])
     s = ag.Session("u1", chain, ["다", "나", "가"], FakeMastery({"u1": {}}))
     assert ag.must_ask(s) == "가"
+
+
+def test_sort_quiz_graded_has_parts_and_notes():
+    # 사례 분류는 사례마다 맞았는지·이유를 graded 에 담고, 사례별 확신을 묶어 넘긴다 (#331)
+    q = qz.Quiz("사례 분류", "유통 주식 수", {"baskets": ["해당", "아님"], "cases": ["가", "나", "다"]}, [0, 1, 1], "해설",
+                1 / 8, notes=["가 이유", "나 이유", "다 이유"])
+    s = session({"순이익": 0.97})
+    s.status, s.pending, s.log = "waiting", ("t1", q), [{"tool": "ask_quiz"}]
+    ag.grade(s, [0, 1, 0], None, case_confidence=[1, 1, 2])   # 셋째를 확실하다고 했는데 틀림
+    g = s.events[-1]
+    assert g["type"] == "graded" and g["correct"] is False
+    assert g["parts"] == [True, True, False] and g["notes"] == ["가 이유", "나 이유", "다 이유"]
+    assert s.log[-1]["result"] == {"correct": False, "confidence": 2}
+    sent = json.loads(s.messages[-1]["content"][0]["content"])
+    assert sent["cases_correct"] == "2/3"
+    # 이유가 없는 예전 문제는 notes 를 빼고 보낸다. 다른 종류에는 parts 가 없다
+    s.status, s.pending = "waiting", ("t2", qz.Quiz("사례 분류", "유통 주식 수", q.content, [0, 1, 1], "해설", 1 / 8))
+    ag.grade(s, [0, 1, 1], 2)
+    assert s.events[-1]["parts"] == [True, True, True] and "notes" not in s.events[-1]
+    s.status, s.pending = "waiting", ("t3", qz.Quiz("용어 뜻", "유통 주식 수", {"question": "?", "options": ["a", "b"]}, 0, "", 0.5))
+    ag.grade(s, 0, 2)
+    assert "parts" not in s.events[-1]
