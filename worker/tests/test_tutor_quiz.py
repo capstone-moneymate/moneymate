@@ -199,15 +199,15 @@ def test_claims_by_kind():
                        ("'다' 가 기업 인 이유: 다 이유", True)]                # 사례 이유도 참이어야 한다 (#331)
 
 
-def _judge(monkeypatch, judges, advice=False):
+def _judge(monkeypatch, judges, advice=False, natural=True):
     """검사 호출 가짜: 문장 번호 순서대로 judges 를 답한다. 보낸 글도 남긴다."""
     sent = []
 
     def create(module, **kw):
         sent.append(kw["messages"][0]["content"])
         items = [{"no": i + 1, "reason": "r", "judge": j} for i, j in enumerate(judges)]
-        return SimpleNamespace(stop_reason="end_turn",
-                               content=[SimpleNamespace(type="text", text=json.dumps({"items": items, "advice": advice}))])
+        out = {"items": items, "advice": advice, "natural_reason": "nr", "natural": natural}
+        return SimpleNamespace(stop_reason="end_turn", content=[SimpleNamespace(type="text", text=json.dumps(out))])
 
     monkeypatch.setattr(qz, "create", create)
     return sent
@@ -231,6 +231,24 @@ def test_check_compares_each_statement(monkeypatch):
     assert qz.check(q, "") == ["매수·매도 권유나 주가 예측이 있어요"]
     _judge(monkeypatch, ["참", "거짓", "거짓", "참"])               # 문장 하나를 빼먹음
     assert qz.check(q, "") == ["5번 문장을 판단하지 않았어요"]
+
+
+def test_check_chip_blank_sentence_must_read_naturally(monkeypatch):
+    # 2026-12-03 배포 화면: "회사 돈은 [줄어들] 한다". 사실은 맞아도 정답을 넣은 문장이 어색하면 탈락
+    q = qz.to_quiz("칩 빈칸", "자사주 취득", {"sentence": "주식을 ___ 하는 것을 자사주 취득이라 하며, 이때 회사 돈은 ___ 한다.",
+                                          "explanation": "", "chips": ["사들이는", "줄어들", "파는", "늘어나"],
+                                          "answers": ["사들이는", "줄어들"]})
+    judges = ["참"] + ["거짓"] * 11
+    sent = _judge(monkeypatch, judges, natural=False)
+    got = qz.check(q, "")
+    assert len(got) == 1 and "어색" in got[0] and "[줄어들] 한다" in got[0]
+    assert "이때 회사 돈은 줄어들 한다." in sent[0]            # 정답을 넣은 문장을 빈칸 표시 없이 따로 보낸다
+    _judge(monkeypatch, judges, natural=True)
+    assert qz.check(q, "") == []
+    # 다른 종류는 문장 꼴을 묻지 않고, natural 이 false 로 와도 보지 않는다
+    c = qz.to_quiz("용어 뜻", "주당순이익", CHOICE | {"explanation": ""})
+    sent = _judge(monkeypatch, ["참", "거짓", "거짓", "참", "참"], natural=False)
+    assert qz.check(c, "") == [] and "natural_text" not in sent[0]
 
 
 def test_generate_retries_when_check_fails(monkeypatch):
