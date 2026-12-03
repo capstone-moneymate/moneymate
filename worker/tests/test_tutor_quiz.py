@@ -9,9 +9,11 @@ from tutor import quiz as qz
 
 # 용어 뜻 출제 응답: 보기는 칸 3개 (#246). to_quiz 가 [correct, wrong_1, wrong_2] 순서, 정답 0 으로 만든다
 CHOICE = {"question": "EPS 의 뜻은?", "correct": "주당순이익", "wrong_1": "주가수익비율", "wrong_2": "자기자본",
-          "explanation": "순이익을 주식 수로 나눈 값"}
+          "explanation": "순이익을 주식 수로 나눈 값", "wrong_1_why": "주가를 이익으로 나눈 값이에요",
+          "wrong_2_why": "회사의 순자산이에요"}   # 오답 보기마다 설명 (#344)
 OPTIONS = ["주당순이익", "주가수익비율", "자기자본"]
-PAIR = {"question": "EPS 는?", "options": ["주당순이익", "주당순자산"], "answer_index": 1, "explanation": "e"}
+PAIR = {"question": "EPS 는?", "options": ["주당순이익", "주당순자산"], "answer_index": 1, "explanation": "e",
+        "wrong_why": "주당순이익은 이익을 주식 수로 나눠요"}
 
 
 def test_guess_probability_by_hand():
@@ -56,14 +58,16 @@ def test_confusable_pair_must_use_both_names():
 
 def test_wrong_statement_slots():
     """틀린 설명은 맞는 설명 2칸 + 틀린 설명 1칸. 틀린 설명이 정답이고 보기는 늘 3개 (#246)"""
-    data = {"question": "틀린 것은?", "true_1": "가", "true_2": "나", "wrong": "다", "explanation": "e"}
+    data = {"question": "틀린 것은?", "true_1": "가", "true_2": "나", "wrong": "다", "explanation": "e",
+            "true_1_why": "가는 맞아요", "true_2_why": "나는 맞아요"}
     q = qz.to_quiz("틀린 설명", "주당순이익", data)
     assert q.content == {"question": "틀린 것은?", "options": ["가", "나", "다"]} and q.key == 2
     assert q.guess_p == pytest.approx(1 / 3)
     with pytest.raises(qz.QuizError, match="같은 보기"):
         qz.to_quiz("틀린 설명", "주당순이익", data | {"wrong": "가"})
     schema = qz._schema_for("틀린 설명")
-    assert "options" not in schema["properties"] and schema["required"] == ["question", "true_1", "true_2", "wrong", "explanation"]
+    assert "options" not in schema["properties"] and schema["required"] == [
+        "question", "true_1", "true_2", "wrong", "explanation", "true_1_why", "true_2_why"]
 
 
 def test_ox_chips_match_classify():
@@ -179,10 +183,13 @@ def test_claims_by_kind():
     assert ("회사가 [배당] 를 사서 [증자] 하면", False) in body
     q = qz.to_quiz("용어 뜻", "주당순이익", CHOICE)
     assert qz.claims(q) == [("'주당순이익'의 뜻: 주당순이익", True), ("'주당순이익'의 뜻: 주가수익비율", False),
-                            ("'주당순이익'의 뜻: 자기자본", False), ("해설: 순이익을 주식 수로 나눈 값", True)]
+                            ("'주당순이익'의 뜻: 자기자본", False),
+                            ("보기 '주가수익비율' 가 '주당순이익'의 뜻이 아닌 이유: 주가를 이익으로 나눈 값이에요", True),
+                            ("보기 '자기자본' 가 '주당순이익'의 뜻이 아닌 이유: 회사의 순자산이에요", True),   # 오답 설명 (#344)
+                            ("해설: 순이익을 주식 수로 나눈 값", True)]
     wrong = qz.to_quiz("틀린 설명", "주당순이익", {"question": "q", "true_1": "가", "true_2": "나", "wrong": "다",
-                                               "explanation": " "})
-    assert [ok for _, ok in qz.claims(wrong)] == [True, True, False]   # 빈 해설은 넣지 않는다
+                                               "explanation": " ", "true_1_why": "가 이유", "true_2_why": "나 이유"})
+    assert [ok for _, ok in qz.claims(wrong)] == [True, True, False, True, True]   # 빈 해설은 넣지 않는다
     cls = {"baskets": ["기업", "상장기업"], "explanation": "",
            "cases": [{"text": x, "basket": b, "why": f"{x} 이유"} for x, b in [("가", 0), ("나", 1), ("다", 0)]]}
     got = qz.claims(qz.to_quiz("사례 분류", "자사주 소각", cls))
@@ -207,20 +214,23 @@ def _judge(monkeypatch, judges, advice=False):
 
 
 def test_check_compares_each_statement(monkeypatch):
+    # 문장: 보기 3개 + 오답 설명 2개 (#344). 해설은 비워서 빠진다
     q = qz.to_quiz("용어 뜻", "주당순이익", CHOICE | {"explanation": ""})
-    sent = _judge(monkeypatch, ["참", "거짓", "거짓"])
+    sent = _judge(monkeypatch, ["참", "거짓", "거짓", "참", "참"])
     assert qz.check(q, "순이익 ÷ 주식 수") == []
     assert "answer" not in sent[0] and "참" not in sent[0].split("</check>")[0].split("statements")[1]   # 정답은 안 보여 준다
-    _judge(monkeypatch, ["참", "참", "거짓"])        # 오답 보기도 참이라 함 → 정답이 둘
+    _judge(monkeypatch, ["참", "참", "거짓", "참", "참"])        # 오답 보기도 참이라 함 → 정답이 둘
     assert len(qz.check(q, "")) == 1
-    _judge(monkeypatch, ["애매", "거짓", "거짓"])     # 참이어야 할 문장이 애매면 탈락
+    _judge(monkeypatch, ["애매", "거짓", "거짓", "참", "참"])     # 참이어야 할 문장이 애매면 탈락
     assert "애매" in qz.check(q, "")[0]
-    _judge(monkeypatch, ["참", "애매", "거짓"])       # 거짓이어야 할 문장이 애매(말이 안 됨)면 통과: 학습자에게도 오답
+    _judge(monkeypatch, ["참", "애매", "거짓", "참", "참"])       # 거짓이어야 할 문장이 애매(말이 안 됨)면 통과: 학습자에게도 오답
     assert qz.check(q, "") == []
-    _judge(monkeypatch, ["참", "거짓", "거짓"], advice=True)
+    _judge(monkeypatch, ["참", "거짓", "거짓", "참", "거짓"])     # 오답 설명이 틀린 말이면 탈락 (#344)
+    assert "자기자본" in qz.check(q, "")[0]
+    _judge(monkeypatch, ["참", "거짓", "거짓", "참", "참"], advice=True)
     assert qz.check(q, "") == ["매수·매도 권유나 주가 예측이 있어요"]
-    _judge(monkeypatch, ["참", "거짓"])               # 문장 하나를 빼먹음
-    assert qz.check(q, "") == ["3번 문장을 판단하지 않았어요"]
+    _judge(monkeypatch, ["참", "거짓", "거짓", "참"])               # 문장 하나를 빼먹음
+    assert qz.check(q, "") == ["5번 문장을 판단하지 않았어요"]
 
 
 def test_generate_retries_when_check_fails(monkeypatch):
@@ -235,12 +245,17 @@ def test_generate_retries_when_check_fails(monkeypatch):
         qz.generate("용어 뜻", "주당순이익", "")
 
 
-def test_pairs_are_not_checked_ox_is(monkeypatch):
-    """O/X 는 틀린 문장도 쓰게 되면서 내용 검사를 거친다 (#316). 헷갈리는 쌍은 그대로 검사하지 않는다."""
+def test_pairs_and_ox_are_checked(monkeypatch):
+    """O/X 는 틀린 문장도 쓰게 되면서 (#316), 헷갈리는 쌍은 오답 설명이 보이면서 (#345 리뷰) 내용 검사를 거친다."""
     _fake(monkeypatch, PAIR)
-    monkeypatch.setattr(qz, "check", lambda *a, **k: pytest.fail("헷갈리는 쌍은 검사하지 않는다"))
+    seen = []
+    monkeypatch.setattr(qz, "check", lambda q, *a, **k: seen.append(q.kind) or [])
     assert qz.generate("헷갈리는 쌍", "주당순이익", "", pair=["주당순이익", "주당순자산"]).kind == "헷갈리는 쌍"
-    assert "O/X" in qz.CHECK_KINDS
+    assert seen == ["헷갈리는 쌍"] and "O/X" in qz.CHECK_KINDS
+    pair = qz.to_quiz("헷갈리는 쌍", "주당순이익", PAIR, pair=["주당순이익", "주당순자산"])
+    assert qz.claims(pair) == [
+        ("질문 \"EPS 는?\" 의 답은 '주당순이익'", False), ("질문 \"EPS 는?\" 의 답은 '주당순자산'", True),
+        ("보기 '주당순이익' 가 질문의 답이 아닌 이유: 주당순이익은 이익을 주식 수로 나눠요", True), ("해설: e", True)]
     ox = qz.to_quiz("O/X", "자사주 소각", {"statement": "소각하면 주식 수가 는다", "answer": False, "explanation": ""})
     assert qz.claims(ox) == [("소각하면 주식 수가 는다", False)]
 
@@ -253,7 +268,7 @@ def test_ox_false_statement_must_be_judged_false(monkeypatch):
     _judge(monkeypatch, ["애매"])
     assert "거짓이어야" in qz.check(ox, "")[0]
     q = qz.to_quiz("용어 뜻", "주당순이익", CHOICE | {"explanation": ""})
-    _judge(monkeypatch, ["참", "애매", "거짓"])
+    _judge(monkeypatch, ["참", "애매", "거짓", "참", "참"])
     assert qz.check(q, "") == []
 
 
@@ -329,7 +344,7 @@ def test_chip_blank_uses_sonnet_others_haiku(monkeypatch):
 def test_wrong_explanation_fails_check(monkeypatch):
     # 보기는 맞는데 해설이 틀린 퀴즈: 마지막 문장(해설)이 거짓이면 탈락 (#237 리뷰)
     q = qz.to_quiz("용어 뜻", "주당순이익", CHOICE | {"explanation": "순이익 100원, 주식 10주면 주당순이익은 1원"})
-    _judge(monkeypatch, ["참", "거짓", "거짓", "거짓"])
+    _judge(monkeypatch, ["참", "거짓", "거짓", "참", "참", "거짓"])
     problems = qz.check(q, "")
     assert len(problems) == 1 and "해설" in problems[0]
 
@@ -412,3 +427,89 @@ def test_grade_parts_and_combine_confidence():
     assert qz.combine_confidence([True, True, True], [2, 2, 2]) == 2
     assert qz.combine_confidence([True, True, True], [2, 1, 2]) == 1
     assert qz.combine_confidence([True, True, True], [2, 2]) is None
+
+# --- 보기 고르기 오답 설명 (#344) ---
+
+def test_choice_notes_by_kind():
+    """오답 보기마다 설명, 정답 보기 자리는 빈 글자 (보기 순서)."""
+    assert qz.to_quiz("용어 뜻", "주당순이익", CHOICE).notes == ["", "주가를 이익으로 나눈 값이에요", "회사의 순자산이에요"]
+    wrong = {"question": "q", "true_1": "가", "true_2": "나", "wrong": "다", "explanation": "e",
+             "true_1_why": "가 이유", "true_2_why": "나 이유"}
+    assert qz.to_quiz("틀린 설명", "c", wrong).notes == ["가 이유", "나 이유", ""]
+    pair = ["주당순이익", "주당순자산"]
+    assert qz.to_quiz("헷갈리는 쌍", "c", PAIR, pair=pair).notes == ["주당순이익은 이익을 주식 수로 나눠요", ""]
+    assert qz.to_quiz("헷갈리는 쌍", "c", PAIR | {"answer_index": 0}, pair=pair).notes == ["", "주당순이익은 이익을 주식 수로 나눠요"]
+
+
+@pytest.mark.parametrize("change, msg", [
+    ({"wrong_1_why": " "}, "설명"),                      # 오답 설명이 비었다
+    ({"wrong_2_why": "가" * (qz.NOTE_MAX + 1)}, "너무 길어요"),   # 화면에 한 줄로 붙으니 길면 다시 낸다
+])
+def test_choice_notes_required_and_short(change, msg):
+    with pytest.raises(qz.QuizError, match=msg):
+        qz.to_quiz("용어 뜻", "주당순이익", CHOICE | change)
+    assert qz.to_quiz("용어 뜻", "주당순이익", CHOICE | {"wrong_2_why": "가" * qz.NOTE_MAX}).notes[2] == "가" * qz.NOTE_MAX
+
+
+def test_choice_notes_follow_shuffle():
+    for seed in range(20):
+        q = qz.shuffle(qz.to_quiz("용어 뜻", "주당순이익", CHOICE), random.Random(seed))
+        by_option = dict(zip(q.content["options"], q.notes, strict=True))
+        assert by_option == {"주당순이익": "", "주가수익비율": "주가를 이익으로 나눈 값이에요", "자기자본": "회사의 순자산이에요"}
+
+
+def test_wrong_note_only_for_picked_wrong_option():
+    q = qz.to_quiz("용어 뜻", "주당순이익", CHOICE)   # 정답 0
+    assert qz.wrong_note(q, 1) == "주가를 이익으로 나눈 값이에요"
+    assert qz.wrong_note(q, 2) == "회사의 순자산이에요"
+    assert qz.wrong_note(q, 0) is None                 # 맞혔다
+    assert qz.wrong_note(q, 5) is None and qz.wrong_note(q, None) is None and qz.wrong_note(q, True) is None
+    old = qz.Quiz("용어 뜻", "c", q.content, 0, "e", 1 / 3)   # 예전 은행 문제: 설명이 없다
+    assert qz.wrong_note(old, 1) is None
+    ox = qz.to_quiz("O/X", "c", {"statement": "s", "answer": True, "explanation": "e"})
+    assert qz.wrong_note(ox, 1) is None                # O/X 는 해설만
+
+
+def test_graded_event_carries_picked_note():
+    from tutor import agent as ag
+
+    q = qz.to_quiz("용어 뜻", "주당순이익", CHOICE)
+    assert ag.graded_event(q, False, None, 2)["note"] == "회사의 순자산이에요"
+    assert "note" not in ag.graded_event(q, True, None, 0)
+    assert "note" not in ag.graded_event(q, False)     # 미리 돌리기의 자리 맞춤 이벤트는 답을 모른다
+
+
+def test_sentences_split_on_end_marks_not_numbers():
+    assert qz.sentences("7.8% 올랐어요. 왜냐하면요! 끝(주가×수)") == ["7.8% 올랐어요.", "왜냐하면요!", "끝(주가×수)"]
+    assert qz.sentences("") == []
+    # 띄어쓰기 없이 붙은 문장도 나눈다. 끝맺음 뒤 따옴표·괄호는 같은 문장 (#345 리뷰)
+    assert qz.sentences("가예요.나예요!다예요") == ["가예요.", "나예요!", "다예요"]
+    assert qz.sentences("'자사주 매입이에요.'처럼 쓰지 않아요.") == ["'자사주 매입이에요.'처럼 쓰지 않아요."]
+    assert qz.sentences("1,000÷50,000=0.02라서 -2%예요.") == ["1,000÷50,000=0.02라서 -2%예요."]
+
+
+def test_explanation_at_most_two_sentences():
+    """해설이 세 문장이면 다시 낸다 (2026-12-03 실제 출제 6개 중 3개가 세 문장, #344). 모든 종류에 같다."""
+    three = "가예요. 나예요. 다예요."
+    with pytest.raises(qz.QuizError, match="2문장"):
+        qz.to_quiz("용어 뜻", "주당순이익", CHOICE | {"explanation": three})
+    with pytest.raises(qz.QuizError, match="2문장"):
+        qz.to_quiz("O/X", "c", {"statement": "s", "answer": True, "explanation": three})
+    with pytest.raises(qz.QuizError, match="2문장"):   # 띄어쓰기 없이 붙여도 세 문장 (#345 리뷰)
+        qz.to_quiz("용어 뜻", "주당순이익", CHOICE | {"explanation": "가예요.나예요.다예요."})
+    assert qz.to_quiz("용어 뜻", "주당순이익", CHOICE | {"explanation": "가예요. 나예요."}).explanation == "가예요. 나예요."
+
+
+@pytest.mark.parametrize("note, ok", [
+    ("주가수익비율은 주가를 이익으로 나눈 값이에요.", True),
+    ("그건 자사주 매입이에요.", False),           # 해설 뒤에 붙으면 무엇을 가리키는지 모른다
+    ("이 보기도 맞는 설명이에요.", False),
+    ("자사주 매입이에요. 주식 수는 그대로예요.", False),   # 두 문장
+    ("자사주 매입이에요.주식 수는 그대로예요.", False),   # 띄어쓰기 없는 두 문장 (#345 리뷰)
+])
+def test_note_is_one_sentence_naming_the_option(note, ok):
+    if ok:
+        assert qz.to_quiz("용어 뜻", "주당순이익", CHOICE | {"wrong_1_why": note}).notes[1] == note
+    else:
+        with pytest.raises(qz.QuizError, match="오답 설명"):
+            qz.to_quiz("용어 뜻", "주당순이익", CHOICE | {"wrong_1_why": note})

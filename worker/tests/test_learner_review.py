@@ -14,7 +14,8 @@ T0 = datetime(2026, 11, 24, 9, 0, tzinfo=timezone.utc)   # KST 11/24 18:00
 
 # 용어 뜻 출제 응답 (보기는 칸 3개, #246). to_quiz 가 options = [correct, wrong_1, wrong_2], 정답 0 으로 만든다
 CHOICE = {"question": "EPS 의 뜻은?", "correct": "주당순이익", "wrong_1": "주가수익비율", "wrong_2": "자기자본",
-          "explanation": "순이익을 주식 수로 나눈 값"}
+          "explanation": "순이익을 주식 수로 나눈 값", "wrong_1_why": "주가를 이익으로 나눈 값이에요",
+          "wrong_2_why": "회사의 순자산이에요"}
 OPTIONS = ["주당순이익", "주가수익비율", "자기자본"]
 
 
@@ -212,7 +213,8 @@ def test_pair_quiz_comes_second_and_rotates_through_neighbours(conn):
 def test_pair_quiz_is_saved_shuffled_and_graded(conn):
     user, label, node = _due_concept(conn)
     other = _neighbour(conn, node, 0.8)
-    data = {"question": "본업에서 번 이익은?", "options": [label, other], "answer_index": 1, "explanation": "해설"}
+    data = {"question": "본업에서 번 이익은?", "options": [label, other], "answer_index": 1, "explanation": "해설",
+            "wrong_why": "다른 개념이에요"}
     quiz = qz.to_quiz("헷갈리는 쌍", label, data, pair=[label, other])
 
     out = review.save(conn, user, node, quiz, random.Random(3))
