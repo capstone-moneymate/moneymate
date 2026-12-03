@@ -83,8 +83,8 @@ def test_ready_tool_by_hand():
     # 순이익만 앎 → 유통 주식 수만 준비됨. 두 목표 모두 유통 주식 수를 몰라서 아직
     assert out["ready"] == [{"concept": "유통 주식 수", "p_know": 0.0, "confusable": []}]
     assert out["targets"] == [
-        {"concept": "주당순이익", "p_know": 0.0, "state": "선수 개념 모름", "missing": ["유통 주식 수"]},
-        {"concept": "자사주 소각", "p_know": 0.0, "state": "선수 개념 모름", "missing": ["유통 주식 수"]},
+        {"concept": "주당순이익", "p_know": 0.0, "state": "선수 개념 모름", "missing": ["유통 주식 수"], "asked": False},
+        {"concept": "자사주 소각", "p_know": 0.0, "state": "선수 개념 모름", "missing": ["유통 주식 수"], "asked": False},
     ]
     out = ag.tool_ready(session({"순이익": 0.97, "유통 주식 수": 0.97, "주당순이익": 0.96}))
     assert [t["state"] for t in out["targets"]] == ["앎", "준비됨"]
@@ -165,12 +165,21 @@ def test_go_main_refused_while_targets_left(monkeypatch):
     s = ag.start(session({"주당순이익": 0.97}))          # 자사주 소각만 남음, 퀴즈 0/6
     assert s.finished_by == "go_main" and s.go_main_refused == 2 and len(calls) == 3
     res = calls[1]["messages"][-1]["content"][0]
-    assert res["is_error"] and "자사주 소각" in res["content"] and "주당순이익" not in res["content"].split("지금 상태")[0]
+    # 주당순이익은 알지만 아직 안 물어서 같이 남는다 (A안)
+    assert res["is_error"] and "안 물은 목표: 주당순이익, 자사주 소각." in res["content"]
     assert "남은 퀴즈 6개" in res["content"] and '"targets"' in res["content"]
     assert [e.get("refused", False) for e in s.log] == [True, True, False]
 
-    script(monkeypatch, ("tool_use", [tool_use("go_main")]))   # 목표를 다 알면 바로 끝
+    # 목표를 다 알아도 이 세션에서 안 물었으면 거절한다 (A안: 아는 목표도 한 번은 묻는다)
+    calls = script(monkeypatch, *[("tool_use", [tool_use("go_main")])] * 3)
     s = ag.start(session({"주당순이익": 0.97, "자사주 소각": 0.95}))
+    assert s.go_main_refused == 2 and "안 물은 목표: 주당순이익, 자사주 소각" in calls[1]["messages"][-1]["content"][0]["content"]
+
+    script(monkeypatch, ("tool_use", [tool_use("go_main")]))   # 다 알고 다 물었으면 바로 끝
+    s = session({"주당순이익": 0.97, "자사주 소각": 0.95})
+    s.events = [{"type": "quiz", "concept": c} for c in TARGETS]
+    s.quizzes = 2
+    s = ag.start(s)
     assert s.finished_by == "go_main" and s.go_main_refused == 0
 
 
@@ -320,7 +329,7 @@ def test_first_question_is_lowest_target_then_card_order():
     assert ag.must_ask(session({"주당순이익": 0.5, "자사주 소각": 0.3})) == "자사주 소각"   # 낮은 쪽
     assert ag.must_ask(session({"주당순이익": 0.252, "자사주 소각": 0.248})) == "주당순이익"  # 보이는 값(0.25)이 같으면 카드 순서
     assert ag.must_ask(session({"주당순이익": 0.96})) == "자사주 소각"               # 이미 아는 목표는 빼고
-    assert ag.must_ask(session({"주당순이익": 0.96, "자사주 소각": 0.95})) is None    # 다 알면 없음
+    assert ag.must_ask(session({"주당순이익": 0.96, "자사주 소각": 0.95})) == "자사주 소각"  # 다 알아도 한 번은 묻는다 (낮은 쪽)
     s = session()
     s.order = "prereq_first"
     assert ag.must_ask(s) is None                                                  # 예전 규칙(1-5 비교용)에는 안 씀
@@ -357,7 +366,7 @@ def test_cover_unasked_targets_when_quizzes_run_short():
     s.quizzes = 5
     assert ag.must_ask(s) == "자사주 소각"            # 남은 1 = 안 물은 목표 1
     s.mastery = FakeMastery({"u1": {"자사주 소각": 0.96}})
-    assert ag.must_ask(s) is None                    # 안 물었어도 이미 알면 묻지 않아도 된다
+    assert ag.must_ask(s) == "자사주 소각"            # 이미 알아도 안 물었으면 묻는다 (A안)
     s = session({"주당순이익": 0.4})
     s.max_quizzes, s.quizzes, s.events = 6, 3, [{"type": "quiz", "concept": "순이익"}] * 3
     assert ag.must_ask(s) is None                    # 남은 3 > 안 물은 목표 2
@@ -401,3 +410,48 @@ def test_sort_quiz_graded_has_parts_and_notes():
     s.status, s.pending = "waiting", ("t3", qz.Quiz("용어 뜻", "유통 주식 수", {"question": "?", "options": ["a", "b"]}, 0, "", 0.5))
     ag.grade(s, 0, 2)
     assert "parts" not in s.events[-1]
+
+# --- 이미 아는 목표도 한 번은 묻기 (A안, 2026-12-03) ---
+
+def test_known_targets_are_still_asked_once():
+    known = {"주당순이익": 0.97, "자사주 소각": 0.96}
+    s = session(known)
+    assert ag.must_ask(s) == "자사주 소각"                               # 첫 질문: 알 확률 낮은 쪽
+    assert [t["asked"] for t in ag.tool_ready(s)["targets"]] == [False, False]
+    s.events, s.quizzes = [{"type": "quiz", "concept": "자사주 소각"}], 1
+    assert ag.must_ask(s) == "주당순이익"                                # 모르는 목표가 없으면 안 물은 목표를 바로
+    assert [t["asked"] for t in ag.tool_ready(s)["targets"]] == [False, True]
+    s.events.append({"type": "quiz", "concept": "주당순이익"})
+    s.quizzes = 2
+    assert ag.must_ask(s) is None and ag._open_targets(s) == []          # 다 물었다: 끝낼 수 있다
+    s = session({"주당순이익": 0.97})                                    # 모르는 목표가 먼저
+    assert ag.must_ask(s) == "자사주 소각"
+    s.events, s.quizzes = [{"type": "quiz", "concept": "자사주 소각"}], 1
+    assert ag.must_ask(s) is None                                        # 남은 5 > 안 물은 1: 모르는 목표가 있어 모델이 고른다
+    assert ag._open_targets(s) == ["주당순이익", "자사주 소각"]
+    s = session(known)
+    s.order = "prereq_first"
+    assert ag._open_targets(s) == []                                     # 예전 규칙(1-5 비교용)은 그대로
+
+
+def test_known_target_first_check_needs_hard_kind(monkeypatch, must, no_guard):
+    fake_quiz(monkeypatch)
+    calls = script(monkeypatch,
+                   ("tool_use", [tool_use("ask_quiz", concept="자사주 소각", kind="O/X")]),
+                   ("tool_use", [tool_use("ask_quiz", concept="자사주 소각", kind="칩 빈칸")]))
+    s = ag.start(session({"주당순이익": 0.97, "자사주 소각": 0.96}))
+    assert s.status == "waiting" and s.ask_refused == 1 and s.pending[1].kind == "칩 빈칸"
+    err = calls[1]["messages"][-1]["content"][0]
+    assert err["is_error"] and "칩 빈칸·사례 분류" in err["content"]
+    assert "asked" in ag.SYSTEM and "칩 빈칸·사례 분류" in ag.SYSTEM
+
+
+def test_hard_kind_rule_gives_way_and_skips_unknown(monkeypatch, must, no_guard):
+    fake_quiz(monkeypatch)                     # 가짜 출제는 사례 분류를 못 만든다
+    script(monkeypatch, *[("tool_use", [tool_use("ask_quiz", concept="자사주 소각", kind="용어 뜻")])] * 3)
+    s = ag.start(session({"주당순이익": 0.97, "자사주 소각": 0.96}))
+    assert s.ask_refused == 2 and s.pending[1].kind == "용어 뜻"            # 두 번 거절한 뒤에는 받는다
+    script(monkeypatch, ("tool_use", [tool_use("ask_quiz", concept="자사주 소각", kind="O/X")]))
+    s = ag.start(session({"주당순이익": 0.97}))
+    assert s.ask_refused == 0 and s.pending[1].kind == "O/X"               # 모르는 목표는 종류를 막지 않는다
+    assert not ag._needs_check_kind(s, "순이익")                           # 목표가 아닌 개념도
