@@ -4,6 +4,7 @@ import { useNewsHome, usePastNews } from '@/api/news'
 import { SHOW_TAB2 } from '@/components/BottomNav'
 import { Mate } from '@/components/Mate'
 import { labTopic } from '@/pages/lab/labData'
+import { ReviewBanner } from '@/pages/tab1/ReviewBanner'
 import { StockChartCard } from '@/pages/tab1/StockChartCard'
 import type { NewsCardSummary, PastCard } from '@/types/news'
 
@@ -13,7 +14,7 @@ const WEEKDAYS = '일월화수목금토'
 
 /**
  * 탭1 뉴스 홈 (UI 시안 app.html 의 홈).
- * 위: 로고 · 검색 · 오늘의 트렌드(오늘 카드 순위를 한 줄씩 굴린다).
+ * 위: 로고 · 검색 · 오늘 복습할 문제 한 줄 띠(있을 때만) · 오늘의 트렌드(오늘 카드 순위를 한 줄씩 굴린다).
  * 가운데: [전체 | 지난 뉴스] · 오늘 주요뉴스(가로로 넘기는 카드).
  * 아래: 전체면 TOP 1 종목 차트 + O/X 퀴즈, 지난 뉴스면 지난 카드뉴스 목록.
  * 검색어를 넣으면 오늘·지난 카드의 제목·테마·요약에서 찾은 결과만 보여 준다.
@@ -89,6 +90,7 @@ export const NewsHomePage = () => {
             />
           </label>
         )}
+        <ReviewBanner />
         {data.cards.length > 0 && <TrendBar cards={data.cards} />}
       </header>
 

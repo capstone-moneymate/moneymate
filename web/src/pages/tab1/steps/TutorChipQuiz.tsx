@@ -35,6 +35,18 @@ interface Chip {
 
 const BLANK = '___'
 
+/**
+ * 사례 분류 바구니 칩 크기. 두 칩을 양옆으로 두되 칸 안에서 글자가 꺾이지 않게 한다 ("등락률 개념에 해당 안 함"이 두 줄로 꺾였다).
+ * 375px 화면에서 칸 하나에 굵은 글자가 15.5px 로 8자, 13.5px(좌우 여백 16→10px)로 10자쯤 (360px 화면까지) 들어간다 (띄어쓰기는 좁아서 빼고 센다).
+ * 가장 긴 칩 기준으로: 8자까지 보통, 10자까지 작은 글씨, 그보다 길면 한 줄에 하나씩.
+ */
+type BasketSize = 'normal' | 'small' | 'stacked'
+const basketSize = (texts: string[]): BasketSize => {
+  const longest = Math.max(0, ...texts.map((t) => t.replace(/\s/g, '').length))
+  if (longest <= 8) return 'normal'
+  return longest <= 10 ? 'small' : 'stacked'
+}
+
 const HEADING: Record<TutorChipKind, string> = {
   '칩 빈칸': '빈칸에 알맞은 말을 넣어 주세요',
   '짝 맞추기': '용어마다 맞는 뜻을 넣어 주세요',
@@ -86,6 +98,7 @@ export const TutorChipQuiz = (props: ChipQuizProps) => {
   const locked = !!graded || pending
 
   const textOf = (value: number | null) => chips.find((c) => c.value === value)?.text ?? ''
+  const size = basketSize(chips.map((c) => c.text))
 
   const tapChip = (value: number) => {
     if (locked || active === null) return
@@ -211,7 +224,11 @@ export const TutorChipQuiz = (props: ChipQuizProps) => {
 
       {!graded && (
         <div
-          className={reusable ? 'mt-2.5 grid grid-cols-2 gap-2' : 'mt-3.5 flex flex-wrap gap-2'}
+          className={
+            reusable
+              ? `mt-2.5 grid gap-2 ${size === 'stacked' ? 'grid-cols-1' : 'grid-cols-2'}`
+              : 'mt-3.5 flex flex-wrap gap-2'
+          }
           aria-label="넣을 칩"
         >
           {chips.map((c) => {
@@ -222,9 +239,9 @@ export const TutorChipQuiz = (props: ChipQuizProps) => {
                 type="button"
                 disabled={locked || active === null}
                 onClick={() => tapChip(c.value)}
-                className={`border-line min-h-[46px] rounded-[14px] border-2 border-b-4 bg-white px-4 py-1.5 text-left text-[15.5px] font-extrabold transition ${
-                  used ? 'opacity-40' : 'active:translate-y-0.5'
-                }`}
+                className={`border-line min-h-[46px] rounded-[14px] border-2 border-b-4 bg-white py-1.5 text-left font-extrabold transition ${
+                  size === 'small' ? 'px-2.5 text-[13.5px]' : 'px-4 text-[15.5px]'
+                } ${used ? 'opacity-40' : 'active:translate-y-0.5'}`}
               >
                 {c.text}
               </button>
