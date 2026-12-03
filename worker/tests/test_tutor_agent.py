@@ -455,3 +455,18 @@ def test_hard_kind_rule_gives_way_and_skips_unknown(monkeypatch, must, no_guard)
     s = ag.start(session({"주당순이익": 0.97}))
     assert s.ask_refused == 0 and s.pending[1].kind == "O/X"               # 모르는 목표는 종류를 막지 않는다
     assert not ag._needs_check_kind(s, "순이익")                           # 목표가 아닌 개념도
+
+
+def test_unknown_target_wins_over_known_with_same_shown_p():
+    # 0.949 와 0.95 는 둘 다 0.95 로 보이지만 앞의 것만 모른다: 카드 순서보다 먼저 (#347 리뷰)
+    s = session({"주당순이익": 0.95, "자사주 소각": 0.949})
+    s.max_quizzes, s.quizzes, s.events = 6, 4, [{"type": "quiz", "concept": "순이익"}] * 4
+    assert ag.must_ask(s) == "자사주 소각"
+
+
+def test_known_target_rules_only_in_target_first_prompt():
+    # 아는 목표도 한 번 묻기는 target_first 글에만. prereq_first(1-5 비교용)는 예전 글 그대로 (#347 리뷰)
+    new, old = ag.system("target_first"), ag.system("prereq_first")
+    assert "asked" in new and "모르거나 안 물은 목표가 남았고" in new and "모르는 목표가 없으면 아직 안 물은 목표를 묻는다" in new
+    assert "asked" not in old and "안 물은 목표가 남았고" not in old and "{" not in old
+    assert "목표 개념을 모두 알게 되면(알 확률 0.95 이상) go_main 을 부른다." in old
