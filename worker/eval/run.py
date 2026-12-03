@@ -3,6 +3,8 @@
 칸(cell) = 설정 하나: 설정 이름, 교사(조건), 선수 효과, 학습자 배울 확률, 퀴즈 상한, 과거 기록, 학습자 실수, 확신 잡음
 - main     선수 효과 1.0 / 0.5 / 0.0 마다 고정·규칙·에이전트. 확신 없음 (세 조건이 같은 정보로)
 - ablation 선수 효과 0.5 에서 에이전트 제거 실험 no_bkt, no_prereq
+- diag     학습자 배울 확률 0 (상태 고정) × 고정·규칙·에이전트·그냥 LLM. 가르치기 효과를 빼고 진단만 본다 (#319)
+- main 의 plain_llm: 같은 Opus 에게 알 확률·개념 지도·규칙·코드 안전장치 없이 가르치게 한 비교 조건 (#319)
 - conf     선수 효과 0.5 에서 에이전트에 확신을 넣어 보기: 잡음 0 (숨긴 상태 그대로) / 0.4 (40% 반대). 확신 효과의 범위
 - cap10    선수 효과 0.5, 퀴즈 상한 10 × 세 조건
 - sens     학습자 배울 확률 0.1 / 0.5 × 선수 효과 셋, 고정·규칙만 (비용 0)
@@ -12,7 +14,7 @@
 BKT 값은 기본이 지금 앱의 값(learner.bkt.DEFAULT). --bkt 0.25,0.1,0.1 처럼 처음·배울·실수를 바꿔 돌릴 수 있다
 (사람2 가 앱 값을 바꾸기 전에 미리 보기). 결과 줄에 BKT 값이 남아 칸이 섞이지 않는다.
 
-에이전트 세션은 Opus 를 불러 비용이 든다 (2026-11-25 실측 세션 하나 약 $0.078, 에이전트 칸 8개 × 16 = 128 세션 약 $10).
+에이전트·그냥 LLM 세션은 Opus 를 불러 비용이 든다 (모델 칸 19개 × 16 = 304 세션 약 $20: 에이전트 세션 하나 약 $0.078·그냥 LLM 약 $0.041 실측, docs/modules/eval_run.md).
 결과는 세션마다 logs/eval/results.jsonl 에 한 줄씩 붙이고, 이미 있는 세션은 건너뛴다 (중간에 멈춰도 이어서).
 
     python -m eval.run                       # 비용 0: 고정·규칙만 (모든 설정)
@@ -39,6 +41,9 @@ from tutor import agent as ag
 OUT = ROOT / "logs" / "eval"
 RESULTS = OUT / "results.jsonl"
 SEEDS = (0, 1)
+PLAIN = "plain_llm"   # 그냥 LLM 조건 (#319, eval.teachers.plain_llm). 에이전트처럼 Opus 를 불러 --agent 로만 돈다
+PLAIN_EX4 = "plain_llm_ex4"   # 그냥 LLM + 설명 상한 4 (에이전트가 실제로 쓴 최대). 설명이 공짜라 유리했는지 확인 (#319)
+PLAIN_MAX_EXPLAINS = {PLAIN: None, PLAIN_EX4: 4}
 EFFECTS = (1.0, 0.5, 0.0)
 CELL_FIELDS = ("setting", "condition", "prereq_effect", "p_learn", "cap", "prior", "slip", "conf_noise")
 
@@ -57,6 +62,8 @@ def grid() -> list[dict]:
                 out.append(cell("main", c, e, prior=prior))
             if prior:   # 예전 튜터 규칙(선수 개념부터)과 비교 (#285: 앱 기본은 목표 먼저)
                 out.append(cell("main", "agent_prereq_first", e))
+                out.append(cell("main", PLAIN, e))   # 그냥 LLM (#319)
+                out.append(cell("main", PLAIN_EX4, e))
         for c in conds:
             out.append(cell("cap10", c, 0.5, cap=10, prior=prior))
         for pl in (0.1, 0.5):
@@ -68,11 +75,18 @@ def grid() -> list[dict]:
                 out.append(cell("ablation", c, 0.5))
             for noise in (0.0, 0.4):
                 out.append(cell("conf", "agent", 0.5, conf_noise=noise))
+            for c in ("fixed", "rules", "agent", PLAIN):   # 진단만 (#319): 학습자가 배우지 않아 상태가 고정된다
+                out.append(cell("diag", c, 0.5, p_learn=0.0))
             for sl in (0.05, 0.2, 0.3):
                 for e in EFFECTS:
                     for c in ("fixed", "rules"):
                         out.append(cell("slip", c, e, slip=sl))
     return out
+
+
+def uses_llm(condition: str) -> bool:
+    """모델을 불러 비용이 드는 조건 (에이전트 칸과 그냥 LLM). --agent 를 줄 때만 돈다."""
+    return condition.startswith("agent") or condition in PLAIN_MAX_EXPLAINS
 
 
 def bkt_tag(params: bkt.Params) -> str:
@@ -137,6 +151,10 @@ def run_one(cmap: ag.ConceptMap, card_bank: dict, card: int, profile: str, seed:
         ep = te.fixed(scope, targets, learner, draw, mastery, cap)
     elif cond == "rules":
         ep = te.rules(scope, targets, edges, learner, draw, mastery, cap)
+    elif cond in PLAIN_MAX_EXPLAINS:
+        ep, info = te.plain_llm(scope, targets, learner, draw, mastery, cap, title=card_bank.get("title", ""),
+                                max_explains=PLAIN_MAX_EXPLAINS[cond])
+        row["calls"], row["log"] = info["calls"], info["log"]
     else:
         agent_map = cmap
         if cond == "agent_no_prereq":
@@ -149,6 +167,9 @@ def run_one(cmap: ag.ConceptMap, card_bank: dict, card: int, profile: str, seed:
         row["ask_refused"] = s.ask_refused   # 물어야 할 목표와 다른 개념을 골라 거절된 횟수 (#289)
         row["log"] = [{"tool": e["tool"], "input": {k: v for k, v in e["input"].items() if k != "text"}} for e in s.log]
     right, total = te.final_test(card_bank["test"], targets, learner, random.Random(base + 2))
+    # 세션 끝의 시스템 판정(BKT)과 숨긴 상태 (#319 진단 정확도). 범위의 개념마다
+    row["end_p"] = {k: round(v, 3) for k, v in mastery.p.items()}
+    row["end_known"] = sorted(c for c in scope if learner.knows(c))
     row.update({"quizzes": ep.quizzes, "explains": ep.explains, "mastered_at": ep.mastered_at,
                 "targets_known": sum(learner.knows(t) for t in targets), "n_targets": len(targets),
                 "test_right": right, "test_total": total, "finished_by": ep.finished_by, "history": ep.history})
@@ -159,7 +180,7 @@ def summarize(rows: list[dict]) -> list[dict]:
     groups: dict[tuple, list[dict]] = {}
     for r in rows:
         groups.setdefault(tuple(r[k] for k in CELL_FIELDS) + (r["bkt"], r["inputs"], order_of(r)), []).append(r)
-    order = {"main": 0, "ablation": 1, "conf": 2, "cap10": 3, "sens": 4, "slip": 5}
+    order = {"main": 0, "ablation": 1, "conf": 2, "cap10": 3, "sens": 4, "slip": 5, "diag": 6}
     out = []
     for g, rs in sorted(groups.items(), key=lambda x: (x[0][-2], x[0][-3], not x[0][5], order.get(x[0][0], 9),
                                                        -x[0][2], x[0][3], x[0][6], str(x[0][7]), x[0][1], x[0][-1])):
@@ -206,7 +227,7 @@ def _graph(table: list[dict], path: Path) -> None:
     except ImportError:
         return
     main = [t for t in table if t["setting"] == "main" and t["prior"] and t["bkt"] == bkt_tag(bkt.DEFAULT)]
-    conds = [c for c in ("fixed", "rules", "agent", "agent_prereq_first") if any(t["condition"] == c for t in main)]
+    conds = [c for c in ("fixed", "rules", "agent", "agent_prereq_first", PLAIN, PLAIN_EX4) if any(t["condition"] == c for t in main)]
     if not conds:
         return
     plt.rcParams["font.family"] = ["Malgun Gothic", "AppleGothic", "NanumGothic", "DejaVu Sans"]
@@ -277,11 +298,12 @@ def parse_bkt(text: str | None) -> bkt.Params:
 
 def main() -> None:
     p = argparse.ArgumentParser(description="1-5 가상 학습자 평가")
-    p.add_argument("--agent", action="store_true", help="에이전트 칸도 돌린다 (Opus 비용)")
+    p.add_argument("--agent", action="store_true", help="에이전트·그냥 LLM 칸도 돌린다 (Opus 비용)")
     p.add_argument("--limit", type=int, help="새로 돌릴 에이전트 세션 수 상한 (시험용)")
     p.add_argument("--bkt", help="BKT 처음,배울,실수 (예 0.25,0.1,0.1). 비우면 지금 앱의 값")
     p.add_argument("--report", action="store_true", help="표·그래프만 다시 만든다")
     p.add_argument("--settings", nargs="*", help="이 설정만 돌린다 (예: main). 비우면 전부")
+    p.add_argument("--conditions", nargs="*", help="이 조건만 돌린다 (예: plain_llm). 비우면 전부")
     args = p.parse_args()
     if args.report:
         print(f"표: {report(load_rows())}")
@@ -303,7 +325,9 @@ def main() -> None:
         for c in grid():
             if args.settings and c["setting"] not in args.settings:
                 continue
-            is_agent = c["condition"].startswith("agent")
+            if args.conditions and c["condition"] not in args.conditions:
+                continue
+            is_agent = uses_llm(c["condition"])
             if is_agent and not args.agent:
                 continue
             for card_s, cb in bank["cards"].items():
