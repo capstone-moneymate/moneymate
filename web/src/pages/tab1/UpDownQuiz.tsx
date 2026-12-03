@@ -17,7 +17,9 @@ interface UpDownQuizProps {
 
 /**
  * 차트 아래 O/X 퀴즈: "오늘 NVDA, 어제보다 올랐을까요?"
- * 고르면 바로 정답과 등락률을 보여 준다 (기다리지 않는다). 한 번 고르면 바꿀 수 없다.
+ * O/X 위에 카드뉴스 링크를 둔다: 읽고 고를지 바로 고를지 사용자가 정한다. 고르기 전 "카드뉴스 먼저 보기",
+ * 고른 뒤 같은 자리에서 "왜 그런지 카드뉴스로 확인하기"로 글만 바뀐다.
+ * 고르면 바로 정답과 등락률을 O/X 아래에 보여 준다 (기다리지 않는다). 한 번 고르면 바꿀 수 없다.
  * 정답은 코드가 정한다: 묻는 날 종가 > 그 전날 종가 → O, < → X, 같으면 둘 다 아님.
  * 오늘 종가가 아직 없으면(장 마감 전, 휴장일) 가장 최근 거래일을 묻는다. 그날 봉과 가격은 고르기 전까지
  * 차트 카드가 가려 둔다. 묻는 날의 종가를 알 수 없으면 퀴즈는 내지 않고 카드뉴스 버튼만 보여 준다.
@@ -32,6 +34,18 @@ export const UpDownQuiz = ({ chart, isToday, onPick }: UpDownQuizProps) => {
     <Link to={`/news/${chart.todayCardId}`} className="mm-btn sm mt-3">
       {pick ? '왜 그런지 카드뉴스로 확인하기' : '카드뉴스로 확인하기'}
     </Link>
+  )
+  // 카드뉴스 링크를 O/X 위에 둔다. 아래에 두면 먼저 찍고 나서야 링크를 봐 찍기 문제가 됐다.
+  // 읽고 고를지 바로 고를지는 사용자가 정한다. 고른 뒤에도 자리는 그대로 두고 글만 바꾼다 (모양이 갑자기 바뀌지 않게)
+  const readFirst = chart.todayCardId && (
+    <div className="mb-3">
+      <p className="text-sub text-[13px] leading-snug font-semibold break-keep">
+        {pick ? '왜 그런지는 카드뉴스에 있어요' : '카드뉴스를 읽고 골라도 되고, 바로 골라도 돼요'}
+      </p>
+      <Link to={`/news/${chart.todayCardId}`} className="mm-btn sm mt-2">
+        {pick ? '왜 그런지 카드뉴스로 확인하기' : '카드뉴스 먼저 보기'}
+      </Link>
+    </div>
   )
 
   // 묻는 날의 종가를 모른다: 퀴즈를 내지 않는다
@@ -51,6 +65,7 @@ export const UpDownQuiz = ({ chart, isToday, onPick }: UpDownQuizProps) => {
 
   return (
     <div className="border-line mt-2.5 border-t-2 pt-3">
+      {readFirst}
       {/* UI 시안 app.html 의 O/X 줄: 왼쪽 질문, 오른쪽에 빨강 O · 파랑 X 버튼 */}
       <div className="flex items-center gap-2">
         <p className="min-w-0 flex-1 text-[15px] leading-snug font-extrabold">
@@ -89,11 +104,8 @@ export const UpDownQuiz = ({ chart, isToday, onPick }: UpDownQuizProps) => {
                 : `${(Math.abs(chg) * 100).toFixed(2)}% ${answer === 'up' ? '올랐어요' : '내렸어요'}`}
             </span>
           </p>
-          {cardLink}
         </div>
-      ) : (
-        cardLink
-      )}
+      ) : null}
     </div>
   )
 }
