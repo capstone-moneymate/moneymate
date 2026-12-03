@@ -308,8 +308,12 @@ _POINTER_START = re.compile(r"^(그건|그것은|그것도|그거|이건|이것�
 
 
 def sentences(text: str) -> list[str]:
-    """문장으로 나눈다: 마침표·물음표·느낌표 뒤에 띄어쓰기가 오는 곳 (7.8% 같은 숫자는 나누지 않는다)."""
-    return [x for x in re.split(r"(?<=[.!?])\s+", (text or "").strip()) if x]
+    """문장으로 나눈다: 마침표·물음표·느낌표 뒤. 띄어쓰기 없이 다음 글자가 바로 와도 나눈다 ('가예요.나예요.', #345 리뷰).
+    7.8% 같은 숫자와, 끝맺음 뒤에 바로 붙는 따옴표·괄호('…예요.')는 나누지 않는다."""
+    return [x.strip() for x in _SENTENCE_END.split((text or "").strip()) if x.strip()]
+
+
+_SENTENCE_END = re.compile(r"(?<=[.!?])(?:\s+|(?=[^\s\d.!?'\"’”)\]]))")
 
 
 def wrong_notes(notes: list, key: int) -> list[str]:
@@ -396,7 +400,8 @@ def shuffle(q: Quiz, rng: random.Random) -> Quiz:
 # 2026-11-24 측정 (개념 5개 × 종류마다 2개, Claude 가 읽고 판정. 사람 검토 전): 검사 전 칩 빈칸 10개 중 3개, 틀린 설명 9개 중 3개가 틀린 퀴즈
 # (용어 뜻·사례 분류는 0). 검사 뒤 틀린 설명 0 / 9. 칩 빈칸은 검사로도 모자라 출제를 Sonnet 으로 (GEN_MODEL).
 
-CHECK_KINDS = ("칩 빈칸", "용어 뜻", "틀린 설명", "사례 분류", "O/X")   # O/X 는 틀린 문장을 쓰게 하면서 더함 (#316)
+CHECK_KINDS = ("칩 빈칸", "용어 뜻", "틀린 설명", "사례 분류", "O/X", "헷갈리는 쌍")
+# O/X 는 틀린 문장을 쓰게 하면서 더함 (#316). 헷갈리는 쌍은 오답 설명이 학습자에게 보이면서 더함 (#344, #345 리뷰)
 CHECK_MODEL = HAIKU
 TRUE, FALSE, UNSURE = "참", "거짓", "애매"
 
@@ -421,7 +426,8 @@ def claims(q: Quiz) -> list[tuple[str, bool]]:
     - 용어 뜻: 보기마다 "개념의 뜻: 보기" (정답만 참) / 틀린 설명: 보기 그대로 (정답 보기만 거짓)
     - 사례 분류: 사례마다 두 바구니 모두 "사례 → 바구니". 고른 바구니만 참 (두 바구니에 다 들어가는 사례를 거른다, #237 리뷰)
     - O/X: 문장 그대로. 정답이 O 면 참, X 면 거짓 (#316)
-    - 용어 뜻·틀린 설명: 오답 보기마다 "답이 아닌 이유" 도 참이어야 한다 (#344)
+    - 헷갈리는 쌍: 보기마다 "질문의 답은 보기" (정답만 참) (#345 리뷰)
+    - 용어 뜻·틀린 설명·헷갈리는 쌍: 오답 보기마다 "답이 아닌 이유" 도 참이어야 한다 (#344)
     - 해설이 있으면 "해설: …" 도 참이어야 한다 (보기는 맞는데 해설이 틀린 퀴즈를 거른다, #237 리뷰)"""
     c = q.content
     if q.kind == "칩 빈칸":
@@ -446,10 +452,13 @@ def claims(q: Quiz) -> list[tuple[str, bool]]:
                 for t, k, why in zip(c["cases"], q.key, q.notes or [], strict=False)]
     elif q.kind == "O/X":
         out = [(c["statement"], q.key == 0)]
+    elif q.kind == "헷갈리는 쌍":
+        out = [(f"질문 \"{c['question']}\" 의 답은 '{o}'", i == q.key) for i, o in enumerate(c["options"])]
     else:
         raise QuizError(f"검사하지 않는 종류: {q.kind}")
-    if q.kind in ("용어 뜻", "틀린 설명"):   # 오답 설명도 맞는 말이어야 한다 (#344)
-        what = f"'{q.concept}'의 뜻이" if q.kind == "용어 뜻" else f"'{q.concept}'에 대한 틀린 설명이"
+    if q.kind in NOTE_KINDS:   # 오답 설명도 맞는 말이어야 한다 (#344)
+        what = {"용어 뜻": f"'{q.concept}'의 뜻이", "틀린 설명": f"'{q.concept}'에 대한 틀린 설명이",
+                "헷갈리는 쌍": "질문의 답이"}[q.kind]
         out += [(f"보기 '{o}' 가 {what} 아닌 이유: {n}", True)
                 for o, n in zip(c["options"], q.notes or [], strict=False) if n]
     if q.explanation.strip():

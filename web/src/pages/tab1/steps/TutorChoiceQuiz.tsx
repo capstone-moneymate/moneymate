@@ -85,6 +85,15 @@ export const TutorChoiceQuiz = ({
             >
               {!ox && <span className="k">{LETTERS[i]}</span>}
               {option}
+              {/* 정답을 색으로만 보이지 않게 ✓ 와 읽기 글을 붙인다 ("정답:" 줄을 뺀 대신, #345 리뷰) */}
+              {key === i && (
+                <>
+                  <span aria-hidden="true" className="ml-1">
+                    ✓
+                  </span>
+                  <span className="sr-only">(정답)</span>
+                </>
+              )}
             </button>
           </li>
         ))}

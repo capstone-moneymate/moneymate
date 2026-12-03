@@ -245,12 +245,17 @@ def test_generate_retries_when_check_fails(monkeypatch):
         qz.generate("용어 뜻", "주당순이익", "")
 
 
-def test_pairs_are_not_checked_ox_is(monkeypatch):
-    """O/X 는 틀린 문장도 쓰게 되면서 내용 검사를 거친다 (#316). 헷갈리는 쌍은 그대로 검사하지 않는다."""
+def test_pairs_and_ox_are_checked(monkeypatch):
+    """O/X 는 틀린 문장도 쓰게 되면서 (#316), 헷갈리는 쌍은 오답 설명이 보이면서 (#345 리뷰) 내용 검사를 거친다."""
     _fake(monkeypatch, PAIR)
-    monkeypatch.setattr(qz, "check", lambda *a, **k: pytest.fail("헷갈리는 쌍은 검사하지 않는다"))
+    seen = []
+    monkeypatch.setattr(qz, "check", lambda q, *a, **k: seen.append(q.kind) or [])
     assert qz.generate("헷갈리는 쌍", "주당순이익", "", pair=["주당순이익", "주당순자산"]).kind == "헷갈리는 쌍"
-    assert "O/X" in qz.CHECK_KINDS
+    assert seen == ["헷갈리는 쌍"] and "O/X" in qz.CHECK_KINDS
+    pair = qz.to_quiz("헷갈리는 쌍", "주당순이익", PAIR, pair=["주당순이익", "주당순자산"])
+    assert qz.claims(pair) == [
+        ("질문 \"EPS 는?\" 의 답은 '주당순이익'", False), ("질문 \"EPS 는?\" 의 답은 '주당순자산'", True),
+        ("보기 '주당순이익' 가 질문의 답이 아닌 이유: 주당순이익은 이익을 주식 수로 나눠요", True), ("해설: e", True)]
     ox = qz.to_quiz("O/X", "자사주 소각", {"statement": "소각하면 주식 수가 는다", "answer": False, "explanation": ""})
     assert qz.claims(ox) == [("소각하면 주식 수가 는다", False)]
 
@@ -477,6 +482,10 @@ def test_graded_event_carries_picked_note():
 def test_sentences_split_on_end_marks_not_numbers():
     assert qz.sentences("7.8% 올랐어요. 왜냐하면요! 끝(주가×수)") == ["7.8% 올랐어요.", "왜냐하면요!", "끝(주가×수)"]
     assert qz.sentences("") == []
+    # 띄어쓰기 없이 붙은 문장도 나눈다. 끝맺음 뒤 따옴표·괄호는 같은 문장 (#345 리뷰)
+    assert qz.sentences("가예요.나예요!다예요") == ["가예요.", "나예요!", "다예요"]
+    assert qz.sentences("'자사주 매입이에요.'처럼 쓰지 않아요.") == ["'자사주 매입이에요.'처럼 쓰지 않아요."]
+    assert qz.sentences("1,000÷50,000=0.02라서 -2%예요.") == ["1,000÷50,000=0.02라서 -2%예요."]
 
 
 def test_explanation_at_most_two_sentences():
@@ -486,6 +495,8 @@ def test_explanation_at_most_two_sentences():
         qz.to_quiz("용어 뜻", "주당순이익", CHOICE | {"explanation": three})
     with pytest.raises(qz.QuizError, match="2문장"):
         qz.to_quiz("O/X", "c", {"statement": "s", "answer": True, "explanation": three})
+    with pytest.raises(qz.QuizError, match="2문장"):   # 띄어쓰기 없이 붙여도 세 문장 (#345 리뷰)
+        qz.to_quiz("용어 뜻", "주당순이익", CHOICE | {"explanation": "가예요.나예요.다예요."})
     assert qz.to_quiz("용어 뜻", "주당순이익", CHOICE | {"explanation": "가예요. 나예요."}).explanation == "가예요. 나예요."
 
 
@@ -494,6 +505,7 @@ def test_explanation_at_most_two_sentences():
     ("그건 자사주 매입이에요.", False),           # 해설 뒤에 붙으면 무엇을 가리키는지 모른다
     ("이 보기도 맞는 설명이에요.", False),
     ("자사주 매입이에요. 주식 수는 그대로예요.", False),   # 두 문장
+    ("자사주 매입이에요.주식 수는 그대로예요.", False),   # 띄어쓰기 없는 두 문장 (#345 리뷰)
 ])
 def test_note_is_one_sentence_naming_the_option(note, ok):
     if ok:
