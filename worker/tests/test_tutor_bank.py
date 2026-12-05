@@ -456,3 +456,66 @@ def test_tutor_session_uses_bank(conn, monkeypatch):
     ag.answer(s, right, "확신해요")
     assert s.status == "done" and [e["type"] for e in s.events][-2:] == ["graded", "done"] and s.events[-2]["correct"]
     assert w.answered_ids() in ([a], [b]) and gen.calls == []
+
+
+# --- 복습 문제도 은행에서 (#354, learner/api.make_quiz 가 take 를 부른다) ---
+
+def review_key(w, name="가", kind="용어 뜻"):
+    """복습(learner/review.prepare)이 만드는 열쇠: 노드 설명이 있으면 그 설명. 튜터 열쇠와 같아야 은행을 같이 쓴다."""
+    return bank.Key(w.n(name), kind, f"{name} 설명")
+
+
+def answer_in_review(w, key, content, user=None):
+    """복습에서 푼 기록 (learner/review.answer 처럼: bank_quiz_id 없이 문제 내용만 남는다)."""
+    w.conn.execute(
+        """INSERT INTO concept_answers (user_id, node_id, source, quiz_kind, guess_p, quiz, answer, is_correct)
+           VALUES (%s::uuid, %s, 'review', %s, 0.33, %s::jsonb, '0', true)""",
+        (user or w.user, w.ids[key.concept[:-len(w.tag)]], key.kind, json.dumps(content, ensure_ascii=False)))
+
+
+def test_review_key_is_the_tutor_key(conn):
+    """복습과 튜터가 같은 열쇠를 쓴다: 한쪽이 만든 문제를 다른 쪽이 꺼낸다."""
+    w = World(conn)
+    s = w.session(w.card2)
+    assert bank.key_for(s, w.n("가"), "용어 뜻") == review_key(w)
+
+
+def test_review_takes_from_the_bank_without_llm(conn, monkeypatch):
+    """은행에 안 푼 문제가 있으면 LLM 을 부르지 않고 꺼낸다 (튜터 세션 없이)."""
+    w = World(conn)
+    gen = FakeGenerate(monkeypatch)
+    key = review_key(w)
+    a, b = w.put(key, "하나"), w.put(key, "둘")
+    q = maker_of(w, spawn=lambda fn: None).take(key, w.user)
+    assert gen.calls == [] and q.extra["bank_id"] in (a, b)
+
+
+def test_review_skips_what_the_user_already_solved_in_review(conn, monkeypatch):
+    """복습 기록에는 은행 번호가 없지만, 문제 글이 같으면 푼 것으로 보고 다시 내지 않는다."""
+    w = World(conn)
+    gen = FakeGenerate(monkeypatch)
+    key = review_key(w)
+    a, b = w.put(key, "하나"), w.put(key, "둘")
+    solved = conn.execute("SELECT content FROM quiz_bank WHERE id = %s", (a,)).fetchone()[0]
+    answer_in_review(w, key, {**solved, "options": list(reversed(solved["options"]))})   # 섞인 순서로 풀었다
+    for seed in range(6):
+        assert maker_of(w, seed, spawn=lambda fn: None).take(key, w.user).extra["bank_id"] == b
+    assert gen.calls == []
+
+
+def test_review_makes_new_when_all_solved_and_shares_it(conn, monkeypatch):
+    """안 푼 문제가 없으면 만들고 은행에 넣는다. 그 문제를 다른 사용자의 튜터가 꺼낸다."""
+    w = World(conn)
+    gen = FakeGenerate(monkeypatch)
+    key = review_key(w)
+    a = w.put(key, "하나")
+    answer_in_review(w, key, conn.execute("SELECT content FROM quiz_bank WHERE id = %s", (a,)).fetchone()[0])
+    q = maker_of(w, spawn=lambda fn: None).take(key, w.user)
+    assert len(gen.calls) == 1 and "하나" in " ".join(gen.avoids[0])   # 푼 문제를 피해서 만든다
+    new_id = q.extra["bank_id"]
+    assert new_id != a and conn.execute("SELECT quiz_kind FROM quiz_bank WHERE id = %s", (new_id,)).fetchone()[0] == "용어 뜻"
+    other = str(uuid.uuid4())
+    conn.execute("INSERT INTO users (id) VALUES (%s::uuid)", (other,))
+    s = w.session(w.card2, user=other, maker=maker_of(w, spawn=lambda fn: None))
+    got = {s.quiz_maker(s, w.n("가"), "용어 뜻").extra["bank_id"] for _ in range(8)}
+    assert new_id in got and len(gen.calls) == 1

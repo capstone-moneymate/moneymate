@@ -171,11 +171,20 @@ def read_calibration(user_id: UUID) -> CalibrationOut:
         return CalibrationOut(**state.calibration_report(conn, str(user_id)))
 
 
-def make_quiz(kind: str, concept: str, desc: str, pair: list[str] | None = None):
-    """복습 문제 하나를 만든다 (LLM 호출). pair 는 헷갈리는 쌍일 때 [개념, 이웃]. 테스트는 이 함수를 바꿔 끼운다."""
-    from tutor import quiz as qz   # 여기서 불러온다: 학습자 상태만 쓰는 요청은 LLM 모듈이 필요 없게
+_BANK = None   # 복습 문제를 꺼내는 BankQuizMaker (처음 쓸 때 만든다)
 
-    return qz.generate(kind, concept, desc, pair)
+
+def make_quiz(kind: str, concept: str, desc: str, pair: list[str] | None = None, user: str | None = None):
+    """복습 문제 하나. 문제 은행(tutor/bank.py, 013)에서 그 사용자가 아직 안 푼 문제를 꺼내고, 없을 때만 LLM 으로 만든다 (#354).
+    만든 문제는 은행에 넣어 튜터와 다른 사용자의 복습도 쓰게 한다. 튜터에서 푼 문제든 복습에서 푼 문제든, 이미 푼 문제와
+    문제 글이 같으면 내지 않는다 (bank.unseen). pair 는 헷갈리는 쌍일 때 [개념, 이웃]. 테스트는 이 함수를 바꿔 끼운다.
+    헷갈리는 쌍은 튜터와 열쇠가 달라(설명 글·이웃 고르기, review.prepare 와 agent.quiz_spec) 복습끼리만 은행을 같이 쓴다."""
+    global _BANK
+    from tutor import bank   # 여기서 불러온다: 학습자 상태만 쓰는 요청은 LLM 모듈이 필요 없게
+
+    if _BANK is None:
+        _BANK = bank.BankQuizMaker(lambda: _conn())
+    return _BANK.take(bank.Key(concept, kind, desc, tuple(pair) if pair else None), user)
 
 
 @router.post("/review/quiz", response_model=ReviewQuizOut)
@@ -190,7 +199,7 @@ def review_quiz(req: ReviewQuizIn) -> ReviewQuizOut:
         return ReviewQuizOut(**plan["pending"])
     # LLM 을 부르는 동안에는 DB 연결을 잡고 있지 않는다
     try:
-        quiz = make_quiz(plan["kind"], plan["concept"], plan["desc"], plan.get("pair"))
+        quiz = make_quiz(plan["kind"], plan["concept"], plan["desc"], plan.get("pair"), user=user)
     except Exception as e:  # 모양 검사 실패(QuizError), 월 한도(BudgetExceeded), API 오류
         log.warning("복습 문제를 만들지 못했어요 (%s, %s): %s", plan["concept"], plan["kind"], e)
         raise HTTPException(status_code=503, detail="문제를 만들지 못했어요. 잠시 뒤에 다시 해 주세요.") from None
