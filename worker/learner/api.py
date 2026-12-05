@@ -177,7 +177,8 @@ _BANK = None   # 복습 문제를 꺼내는 BankQuizMaker (처음 쓸 때 만든
 def make_quiz(kind: str, concept: str, desc: str, pair: list[str] | None = None, user: str | None = None):
     """복습 문제 하나. 문제 은행(tutor/bank.py, 013)에서 그 사용자가 아직 안 푼 문제를 꺼내고, 없을 때만 LLM 으로 만든다 (#354).
     만든 문제는 은행에 넣어 튜터와 다른 사용자의 복습도 쓰게 한다. 튜터에서 푼 문제든 복습에서 푼 문제든, 이미 푼 문제와
-    문제 글이 같으면 내지 않는다 (bank.unseen). pair 는 헷갈리는 쌍일 때 [개념, 이웃]. 테스트는 이 함수를 바꿔 끼운다."""
+    문제 글이 같으면 내지 않는다 (bank.unseen). pair 는 헷갈리는 쌍일 때 [개념, 이웃]. 테스트는 이 함수를 바꿔 끼운다.
+    헷갈리는 쌍은 튜터와 열쇠가 달라(설명 글·이웃 고르기, review.prepare 와 agent.quiz_spec) 복습끼리만 은행을 같이 쓴다."""
     global _BANK
     from tutor import bank   # 여기서 불러온다: 학습자 상태만 쓰는 요청은 LLM 모듈이 필요 없게
 
