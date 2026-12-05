@@ -45,13 +45,16 @@ export type TutorQuizEvent =
   | { type: 'quiz'; kind: '짝 맞추기'; concept: string; content: MatchContent; guess_p: number }
   | { type: 'quiz'; kind: '사례 분류'; concept: string; content: SortContent; guess_p: number }
 
-/** 답한 뒤 채점. key 는 정답 (보기 번호, 또는 칸 순서대로 칩·뜻·바구니 번호) */
+/**
+ * 답한 뒤 채점. key 는 정답 (보기 번호, 또는 칸 순서대로 칩·뜻·바구니 번호).
+ * 튜터는 늘 key 를 준다. 탭3 풀었던 내용 보기에서 정답을 알 수 없는 예전 문제(틀린 답)만 null
+ */
 export interface TutorGradedEvent {
   type: 'graded'
   concept: string
   kind: TutorQuizKind
   correct: boolean
-  key: number | number[]
+  key: number | number[] | null
   explanation: string
   /** 사례 분류만: 사례 순서대로 맞았는지 (#331) */
   parts?: boolean[]
@@ -95,3 +98,17 @@ export type TutorAnswer = number | number[]
 
 /** 튜터 답과 함께 보내는 풀이 기록. 사례 분류는 사례마다 확신(1 헷갈려요 / 2 확실해요)도 보낸다 (#331) */
 export type TutorAnswerMeta = AnswerMeta & { caseConfidence?: Confidence[] }
+
+/**
+ * 탭3 "풀었던 내용 보기": 개념 단계에서 그때 푼 퀴즈 하나 (GET /api/answers/concept-history).
+ * content 는 그때 화면 순서 그대로, answer·key 도 그 순서 기준 번호. key 가 없으면 정답을 모른다 (예전 문제를 틀렸을 때)
+ */
+export type ConceptPastQuiz = Omit<TutorQuizEvent, 'type' | 'guess_p'> & {
+  answer: TutorAnswer
+  correct: boolean
+  key?: number | number[]
+  explanation: string
+  parts?: boolean[]
+  notes?: string[]
+  note?: string
+}

@@ -13,4 +13,9 @@ public interface AnswerHistoryRepository {
     List<PastAnswerRow> findPastAnswers(@Param("userId") String userId,
                                         @Param("cardId") long cardId,
                                         @Param("date") LocalDate date);
+
+    /** 이 카드의 개념 단계에서 푼 퀴즈, 푼 순서. date(KST)가 있으면 그날, 그중 마지막 시도 것만. */
+    List<ConceptPastRow> findConceptQuizzes(@Param("userId") String userId,
+                                            @Param("cardId") long cardId,
+                                            @Param("date") LocalDate date);
 }

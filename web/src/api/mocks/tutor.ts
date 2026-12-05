@@ -1,4 +1,5 @@
 import type {
+  ConceptPastQuiz,
   TutorAnswer,
   TutorEvent,
   TutorGradedEvent,
@@ -220,3 +221,30 @@ export const mockTutorGet = async (sessionId: string): Promise<TutorState> => {
   if (saved === undefined) throw new Error('없는 세션이에요')
   return state(sessionId, saved.at, saved.events)
 }
+
+/**
+ * 탭3 풀었던 내용 보기의 개념 퀴즈 목 데이터 (가짜 답). SCRIPT 의 퀴즈를 그대로 쓰고,
+ * 두 번째(용어 뜻)와 칩 빈칸·사례 분류는 틀린 답으로 둬서 오답 표시도 볼 수 있게 한다
+ */
+const PAST_ANSWERS: TutorAnswer[] = [0, 1, 0, 2, [2, 1], [0, 1, 2], [0, 0, 1]]
+
+export const mockConceptHistory = (): ConceptPastQuiz[] =>
+  SCRIPT.map(({ quiz, key, explanation, notes }, i) => {
+    const answer = PAST_ANSWERS[i]
+    const past = {
+      kind: quiz.kind,
+      concept: quiz.concept,
+      content: quiz.content,
+      answer,
+      correct: JSON.stringify(answer) === JSON.stringify(key),
+      key,
+      explanation,
+    } as ConceptPastQuiz
+    if (quiz.kind === '사례 분류' && Array.isArray(answer) && Array.isArray(key)) {
+      past.parts = key.map((k, j) => answer[j] === k)
+      past.notes = notes
+    } else if (typeof answer === 'number' && answer !== key && notes?.[answer]) {
+      past.note = notes[answer]
+    }
+    return past
+  })

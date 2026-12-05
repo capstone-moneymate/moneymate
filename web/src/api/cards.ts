@@ -4,6 +4,7 @@ import { apiClient, DailyLimitError, USE_MOCK } from '@/api/client'
 import { answerMocks, cardDetailMocks } from '@/api/mocks/cardDetail'
 import { mockJudgement } from '@/api/mocks/judgement'
 import { pastAnswerMocks } from '@/api/mocks/pastAnswers'
+import { mockConceptHistory } from '@/api/mocks/tutor'
 import { NEWS_HOME_KEY } from '@/api/news'
 import { getUserId } from '@/lib/userId'
 import type {
@@ -14,6 +15,7 @@ import type {
   JudgementGrade,
   PastAnswer,
 } from '@/types/card'
+import type { ConceptPastQuiz } from '@/types/tutor'
 
 /**
  * 카드 한 건(카드뉴스 + 단계): C의 GET /api/cards/{id} (docs/modules/news_api.md).
@@ -130,6 +132,28 @@ export const usePastAnswers = (cardId: string, date: string | null) => {
   return useQuery({
     queryKey: ['answers', 'history', cardId, date],
     queryFn: () => fetchPastAnswers(cardId, date ?? ''),
+    enabled: date !== null,
+    staleTime: 0,
+  })
+}
+
+/**
+ * 탭3 "풀었던 내용 보기"의 개념 단계: 이 카드에서 date(KST)에 튜터로 푼 개념 퀴즈 (C의 GET /api/answers/concept-history).
+ * 그날 카드를 여러 번 풀었으면 마지막 시도 것만, 푼 순서. 튜터를 안 거쳤으면(기존 개념 설명) 빈 목록.
+ */
+const fetchConceptHistory = async (cardId: string, date: string): Promise<ConceptPastQuiz[]> => {
+  if (USE_MOCK) return mockConceptHistory()
+  const { data } = await apiClient.get<ConceptPastQuiz[]>('/api/answers/concept-history', {
+    params: { userId: getUserId(), cardId, date },
+  })
+  return data
+}
+
+/** date 가 없으면(평소 풀기) 부르지 않는다 (usePastAnswers 와 같다) */
+export const useConceptHistory = (cardId: string, date: string | null) => {
+  return useQuery({
+    queryKey: ['answers', 'concept-history', cardId, date],
+    queryFn: () => fetchConceptHistory(cardId, date ?? ''),
     enabled: date !== null,
     staleTime: 0,
   })
