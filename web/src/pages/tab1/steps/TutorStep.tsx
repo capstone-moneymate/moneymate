@@ -5,6 +5,7 @@ import { Mate } from '@/components/Mate'
 import { useLearnStore } from '@/store/learnStore'
 import type { ConceptStep } from '@/types/card'
 import type {
+  ConceptPastQuiz,
   TutorAnswer,
   TutorAnswerMeta,
   TutorEvent,
@@ -225,12 +226,19 @@ interface QuizScreenProps {
     onNext: () => void
   }
   submit: (value: TutorAnswer, meta: TutorAnswerMeta) => void
+  /** 탭3 풀었던 내용 보기: 그때 낸 답 (shared.graded 와 함께 온다) */
+  answered?: TutorAnswer
 }
 
 /** 종류에 따라 화면 A·B. key={here} 로 문제마다 고른 답·시간을 새로 시작한다 */
-const QuizScreen = ({ event, shared, submit }: QuizScreenProps) => {
+const QuizScreen = ({ event, shared, submit, answered }: QuizScreenProps) => {
   if (event.kind === '칩 빈칸' || event.kind === '짝 맞추기' || event.kind === '사례 분류') {
-    const chipProps = { ...shared, concept: event.concept, onSubmit: submit }
+    const chipProps = {
+      ...shared,
+      concept: event.concept,
+      onSubmit: submit,
+      answered: Array.isArray(answered) ? answered : undefined,
+    }
     if (event.kind === '칩 빈칸')
       return <TutorChipQuiz {...chipProps} kind={event.kind} content={event.content} />
     if (event.kind === '짝 맞추기')
@@ -238,7 +246,68 @@ const QuizScreen = ({ event, shared, submit }: QuizScreenProps) => {
     return <TutorChipQuiz {...chipProps} kind={event.kind} content={event.content} />
   }
   if (!CHOICE_KINDS.includes(event.kind)) return null
-  return <TutorChoiceQuiz {...shared} kind={event.kind} content={event.content} onSubmit={submit} />
+  return (
+    <TutorChoiceQuiz
+      {...shared}
+      kind={event.kind}
+      content={event.content}
+      onSubmit={submit}
+      answered={typeof answered === 'number' ? answered : undefined}
+    />
+  )
+}
+
+interface TutorReviewProps {
+  /** 그날 개념 단계에서 푼 퀴즈 (푼 순서, 1개 이상) */
+  quizzes: ConceptPastQuiz[]
+  onNext: () => void
+  nextLabel: string | null
+}
+
+/**
+ * 탭3 "풀었던 내용 보기"의 개념 단계: 그때 푼 개념 퀴즈를 같은 화면(A·B)으로, 낸 답과 채점 결과를 채운 채 하나씩 보여 준다.
+ * 다시 채점하지 않는다. 튜터의 설명(explain)은 기록이 남지 않아 퀴즈만 보여 주고, 끝에 평소처럼 "개념 준비 끝!"을 보여 준다
+ */
+export const TutorReview = ({ quizzes, onNext, nextLabel }: TutorReviewProps) => {
+  const [at, setAt] = useState(0)
+  if (at >= quizzes.length) {
+    return (
+      <Done
+        targets={[...new Set(quizzes.map((q) => q.concept))]}
+        solved={quizzes.length}
+        right={quizzes.filter((q) => q.correct).length}
+        onNext={onNext}
+        nextLabel={nextLabel}
+      />
+    )
+  }
+  const q = quizzes[at]
+  const event = {
+    type: 'quiz',
+    guess_p: 0,
+    kind: q.kind,
+    concept: q.concept,
+    content: q.content,
+  } as TutorQuizEvent
+  const graded: TutorGradedEvent = {
+    type: 'graded',
+    concept: q.concept,
+    kind: q.kind,
+    correct: q.correct,
+    key: q.key ?? null,
+    explanation: q.explanation,
+    parts: q.parts,
+    notes: q.notes,
+    note: q.note,
+  }
+  const shared = {
+    badge: `개념 퀴즈 ${at + 1} / ${quizzes.length}`,
+    graded,
+    pending: false,
+    error: null,
+    onNext: () => setAt(at + 1),
+  }
+  return <QuizScreen key={at} event={event} shared={shared} submit={() => {}} answered={q.answer} />
 }
 
 /** 세션이 사라졌거나(서버 재시작 404) 채점 서버가 꺼졌을 때(503): 개념 단계를 여기서 끝낸다 */

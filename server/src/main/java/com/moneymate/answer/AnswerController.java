@@ -48,4 +48,16 @@ public class AnswerController {
                                     @SessionAttribute(name = AuthController.SESSION_USER_ID, required = false) String sessionUserId) {
         return history.history(guard.check(userId, sessionUserId), cardId, date);
     }
+
+    /**
+     * 이 카드의 개념 단계(튜터)에서 푼 퀴즈와 채점 결과 (푼 순서). date(KST)를 주면 그날의 마지막 시도.
+     * 탭3 "풀었던 내용 보기"가 개념 단계를 그때 퀴즈 화면 그대로 다시 그리는 데 쓴다. 없으면 빈 배열.
+     */
+    @GetMapping("/concept-history")
+    public List<ConceptPastQuiz> conceptHistory(@RequestParam UUID userId,
+                                                @RequestParam long cardId,
+                                                @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate date,
+                                                @SessionAttribute(name = AuthController.SESSION_USER_ID, required = false) String sessionUserId) {
+        return history.conceptHistory(guard.check(userId, sessionUserId), cardId, date);
+    }
 }

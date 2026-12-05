@@ -11,6 +11,8 @@ interface TutorChoiceQuizProps {
   badge: string
   /** 채점 결과. 있으면 정답·내 답을 표시하고 [다음]만 보여 준다 */
   graded?: TutorGradedEvent
+  /** 탭3 풀었던 내용 보기: 그때 고른 보기 (graded 와 함께 온다) */
+  answered?: number
   pending: boolean
   error: string | null
   onSubmit: (answer: number, meta: AnswerMeta) => void
@@ -32,18 +34,21 @@ const GUIDE: Record<TutorChoiceKind, string> = {
  * 간단 퀴즈(QuizView)와 같은 모양: 고르고 [헷갈려요]/[확실해요] → 정답·해설 → 다음.
  * 틀리면 해설 뒤에 고른 보기가 왜 틀렸는지 한 문장(graded.note)을 이어 붙인다 (#344, 예전 문제는 없다)
  * O/X 는 보기 두 개를 크게 나란히 둔다
+ * 탭3 풀었던 내용 보기는 answered(그때 고른 보기)와 graded 를 함께 넘겨 채점된 상태로 보여 준다.
+ * 정답을 모르는 예전 문제(graded.key null)는 고른 보기만 표시한다
  */
 export const TutorChoiceQuiz = ({
   kind,
   content,
   badge,
   graded,
+  answered,
   pending,
   error,
   onSubmit,
   onNext,
 }: TutorChoiceQuizProps) => {
-  const [picked, setPicked] = useState<number | null>(null)
+  const [picked, setPicked] = useState<number | null>(answered ?? null)
   const meter = useAnswerMeter()
   const key = typeof graded?.key === 'number' ? graded.key : null
   const ox = kind === 'O/X'

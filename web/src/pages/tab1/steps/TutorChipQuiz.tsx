@@ -17,6 +17,8 @@ type ChipQuizProps = {
   /** 이 퀴즈의 개념. 사례 분류는 제목에 보여 준다 (바구니가 "이 개념에 해당"이라 무엇이 기준인지 안 보여서, #258) */
   concept: string
   graded?: TutorGradedEvent
+  /** 탭3 풀었던 내용 보기: 그때 칸 순서대로 넣은 칩 번호 (graded 와 함께 온다) */
+  answered?: number[]
   pending: boolean
   error: string | null
   onSubmit: (answer: number[], meta: TutorAnswerMeta) => void
@@ -70,9 +72,11 @@ const shuffled = <T,>(xs: T[]): T[] => {
  * 칸을 다 채우면 [헷갈려요]/[확실해요]로 낸다. 답은 칸 순서대로 칩 번호.
  * 사례 분류는 사례마다 확신을 받는다 (#331): 사례 옆 [헷갈려요]를 눌러 두고(안 누르면 확실) [정답 확인]으로 낸다.
  * 채점 뒤에는 사례마다 맞음·틀림과 "왜 이 바구니인지"(notes, 예전 문제는 없음)를 사례 아래에 보여 준다
+ * 탭3 풀었던 내용 보기는 answered(그때 넣은 칩)와 graded 를 함께 넘겨 채점된 상태로 보여 준다.
+ * 정답을 모르는 예전 문제(graded.key null)는 넣은 칩만 표시한다
  */
 export const TutorChipQuiz = (props: ChipQuizProps) => {
-  const { kind, badge, concept, graded, pending, error, onSubmit, onNext } = props
+  const { kind, badge, concept, graded, answered, pending, error, onSubmit, onNext } = props
   // 바구니는 모델이 정해서 "이 개념에 해당 / 안 함"일 때도, "주식 수가 줄어든다 / 그대로다"일 때도 있다. 둘 다 맞게 이름만 붙인다
   const heading =
     kind === '사례 분류' ? `'${concept}' 사례를 알맞은 쪽에 넣어 주세요` : HEADING[kind]
@@ -90,8 +94,10 @@ export const TutorChipQuiz = (props: ChipQuizProps) => {
         : props.content.cases.length
   const reusable = kind === '사례 분류'
 
-  const [filled, setFilled] = useState<(number | null)[]>(() => Array(slotCount).fill(null))
-  const [active, setActive] = useState<number | null>(0)
+  const [filled, setFilled] = useState<(number | null)[]>(() =>
+    answered?.length === slotCount ? answered : Array(slotCount).fill(null),
+  )
+  const [active, setActive] = useState<number | null>(answered ? null : 0)
   const [unsure, setUnsure] = useState<boolean[]>(() => Array(slotCount).fill(false))
   const meter = useAnswerMeter()
   const key = Array.isArray(graded?.key) ? graded.key : null

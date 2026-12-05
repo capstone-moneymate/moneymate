@@ -34,4 +34,42 @@
                  ORDER BY ua.step_id, ua.created_at DESC, ua.id DESC) p
          ORDER BY p.step_no
     </select>
+    <resultMap id="conceptMap" type="com.moneymate.answer.ConceptPastRow">
+        <constructor>
+            <arg column="concept" javaType="String"/>
+            <arg column="quiz_kind" javaType="String"/>
+            <arg column="quiz_json" javaType="String"/>
+            <arg column="answer_json" javaType="String"/>
+            <arg column="is_correct" javaType="_boolean"/>
+            <arg column="bank_content_json" javaType="String"/>
+            <arg column="bank_key_json" javaType="String"/>
+            <arg column="bank_explanation" javaType="String"/>
+            <arg column="bank_notes_json" javaType="String"/>
+        </constructor>
+    </resultMap>
+
+    <!-- 개념 단계(튜터)에서 푼 퀴즈, 푼 순서. 그날(KST) 이 카드의 마지막 시도 것만 (다시 풀었으면 마지막 시도).
+         날짜가 없으면 이 카드의 마지막 시도. 은행 문제면 정답·해설·설명을 은행에서 가져온다 -->
+    <select id="findConceptQuizzes" resultMap="conceptMap">
+        WITH picked AS (
+            SELECT a.id, a.node_id, a.attempt_no, a.quiz_kind, a.quiz, a.answer, a.is_correct, a.bank_quiz_id,
+                   a.created_at
+              FROM concept_answers a
+             WHERE a.user_id = CAST(#{userId} AS uuid)
+               AND a.card_id = #{cardId}
+               AND a.source = 'tutor'
+               <if test="date != null">
+               AND (a.created_at AT TIME ZONE 'Asia/Seoul')::date = #{date}
+               </if>
+        )
+        SELECT n.label AS concept, p.quiz_kind, p.quiz::text AS quiz_json, p.answer::text AS answer_json,
+               p.is_correct, b.content::text AS bank_content_json, b.answer_key::text AS bank_key_json,
+               b.explanation AS bank_explanation, b.answer_notes::text AS bank_notes_json
+          FROM picked p
+          JOIN concept_nodes n ON n.id = p.node_id
+          LEFT JOIN quiz_bank b ON b.id = p.bank_quiz_id
+         WHERE p.attempt_no IS NOT DISTINCT FROM
+               (SELECT attempt_no FROM picked ORDER BY created_at DESC, id DESC LIMIT 1)
+         ORDER BY p.created_at, p.id
+    </select>
 </mapper>
