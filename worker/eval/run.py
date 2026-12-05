@@ -4,6 +4,8 @@
 - main     선수 효과 1.0 / 0.5 / 0.0 마다 고정·규칙·에이전트. 확신 없음 (세 조건이 같은 정보로)
 - ablation 선수 효과 0.5 에서 에이전트 제거 실험 no_bkt, no_prereq
 - diag     학습자 배울 확률 0 (상태 고정) × 고정·규칙·에이전트·그냥 LLM. 가르치기 효과를 빼고 진단만 본다 (#319)
+- main·diag 의 agent_evidence: 앱 튜터에 증거 규칙 두 줄(tutor.agent.EVIDENCE_LINES)을 더한 것. 2026-12-04 재실험에서
+           효과가 없어 앱에는 넣지 않았다 (eval.verdict, docs/modules/eval_run.md)
 - main 의 plain_llm: 같은 Opus 에게 알 확률·개념 지도·규칙·코드 안전장치 없이 가르치게 한 비교 조건 (#319)
 - conf     선수 효과 0.5 에서 에이전트에 확신을 넣어 보기: 잡음 0 (숨긴 상태 그대로) / 0.4 (40% 반대). 확신 효과의 범위
 - cap10    선수 효과 0.5, 퀴즈 상한 10 × 세 조건
@@ -14,7 +16,7 @@
 BKT 값은 기본이 지금 앱의 값(learner.bkt.DEFAULT). --bkt 0.25,0.1,0.1 처럼 처음·배울·실수를 바꿔 돌릴 수 있다
 (사람2 가 앱 값을 바꾸기 전에 미리 보기). 결과 줄에 BKT 값이 남아 칸이 섞이지 않는다.
 
-에이전트·그냥 LLM 세션은 Opus 를 불러 비용이 든다 (모델 칸 19개 × 16 = 304 세션 약 $20: 에이전트 세션 하나 약 $0.078·그냥 LLM 약 $0.041 실측, docs/modules/eval_run.md).
+에이전트·그냥 LLM 세션은 Opus 를 불러 비용이 든다 (모델 칸 23개 × 16 = 368 세션 약 $25: 에이전트 세션 하나 약 $0.078·그냥 LLM 약 $0.041 실측, docs/modules/eval_run.md).
 결과는 세션마다 logs/eval/results.jsonl 에 한 줄씩 붙이고, 이미 있는 세션은 건너뛴다 (중간에 멈춰도 이어서).
 
     python -m eval.run                       # 비용 0: 고정·규칙만 (모든 설정)
@@ -22,6 +24,8 @@ BKT 값은 기본이 지금 앱의 값(learner.bkt.DEFAULT). --bkt 0.25,0.1,0.1 
     python -m eval.run --agent               # 전체
     python -m eval.run --bkt 0.25,0.1,0.1    # BKT 값을 바꿔서
     python -m eval.run --report              # 표·그래프만 다시
+    # 증거 규칙 재실험 1단계 (12/1 과 다른 시드, 결과 파일 따로): 진단만
+    python -m eval.run --agent --settings diag --conditions fixed rules agent agent_evidence plain_llm --seeds 2,3 --out logs/eval/evidence/results.jsonl
 """
 import argparse
 import hashlib
@@ -44,6 +48,10 @@ SEEDS = (0, 1)
 PLAIN = "plain_llm"   # 그냥 LLM 조건 (#319, eval.teachers.plain_llm). 에이전트처럼 Opus 를 불러 --agent 로만 돈다
 PLAIN_EX4 = "plain_llm_ex4"   # 그냥 LLM + 설명 상한 4 (에이전트가 실제로 쓴 최대). 설명이 공짜라 유리했는지 확인 (#319)
 PLAIN_MAX_EXPLAINS = {PLAIN: None, PLAIN_EX4: 4}
+# 평가 BKT 의 채점 방식. 2026-12-04 부터 사례 분류를 사례마다 (앱 #331, teachers.MemMastery). 결과 줄에 남겨
+# 그 전(통째 채점) 줄과 이어 돌리지도 한 표로 묶지도 않는다 (#357 리뷰). 기록이 없는 옛 줄은 통째 채점
+GRADING = "parts"
+EVIDENCE = "agent_evidence"   # 앱 튜터 + 증거 규칙 두 줄 (2026-12-04 재실험, 앱에는 안 넣음)
 EFFECTS = (1.0, 0.5, 0.0)
 CELL_FIELDS = ("setting", "condition", "prereq_effect", "p_learn", "cap", "prior", "slip", "conf_noise")
 
@@ -62,6 +70,7 @@ def grid() -> list[dict]:
                 out.append(cell("main", c, e, prior=prior))
             if prior:   # 예전 튜터 규칙(선수 개념부터)과 비교 (#285: 앱 기본은 목표 먼저)
                 out.append(cell("main", "agent_prereq_first", e))
+                out.append(cell("main", EVIDENCE, e))   # 증거 규칙 더한 튜터 (2026-12-04)
                 out.append(cell("main", PLAIN, e))   # 그냥 LLM (#319)
                 out.append(cell("main", PLAIN_EX4, e))
         for c in conds:
@@ -75,7 +84,7 @@ def grid() -> list[dict]:
                 out.append(cell("ablation", c, 0.5))
             for noise in (0.0, 0.4):
                 out.append(cell("conf", "agent", 0.5, conf_noise=noise))
-            for c in ("fixed", "rules", "agent", PLAIN):   # 진단만 (#319): 학습자가 배우지 않아 상태가 고정된다
+            for c in ("fixed", "rules", "agent", EVIDENCE, PLAIN):   # 진단만 (#319): 학습자가 배우지 않아 상태가 고정된다
                 out.append(cell("diag", c, 0.5, p_learn=0.0))
             for sl in (0.05, 0.2, 0.3):
                 for e in EFFECTS:
@@ -104,7 +113,12 @@ def cell_order(condition: str) -> str:
     """그 조건에서 튜터가 쓰는 개념 순서 규칙 (#285). 에이전트가 아니면 "-"."""
     if not condition.startswith("agent"):
         return "-"
-    return ag.order_label(order_for(condition))
+    return ag.order_label(order_for(condition), evidence_for(condition))
+
+
+def evidence_for(condition: str) -> bool:
+    """튜터에 증거 규칙 두 줄을 넣는가. agent_evidence 만 (앱·제거 실험은 앱 튜터 그대로)."""
+    return condition == EVIDENCE
 
 
 def order_for(condition: str) -> str:
@@ -120,8 +134,13 @@ def order_of(row) -> str:
     return row.get("order") or "prereq_first"
 
 
+def inputs_of(row) -> str:
+    """입력 지문 + 채점 방식. 사례별 채점 줄은 '+parts' 가 붙어 통째 채점(옛 줄)과 섞이지 않는다."""
+    return row["inputs"] + (f"+{row['grading']}" if row.get("grading") else "")
+
+
 def key(row) -> str:
-    parts = [str(row[k]) for k in CELL_FIELDS] + [row["bkt"], row["inputs"], order_of(row), str(row["card"]),
+    parts = [str(row[k]) for k in CELL_FIELDS] + [row["bkt"], inputs_of(row), order_of(row), str(row["card"]),
                                                   row["profile"], str(row["seed"])]
     return "|".join(parts)
 
@@ -141,11 +160,13 @@ def run_one(cmap: ag.ConceptMap, card_bank: dict, card: int, profile: str, seed:
                       prereq_effect=c["prereq_effect"], slip=c["slip"], conf_noise=c["conf_noise"],
                       rng=random.Random(base))
     draw = bk.Draw(card_bank, random.Random(base + 1))
-    row = {**c, "bkt": bkt_tag(params), "inputs": inputs, "card": card, "profile": profile, "seed": seed}
+    row = {**c, "bkt": bkt_tag(params), "inputs": inputs, "grading": GRADING, "card": card, "profile": profile, "seed": seed,
+           "targets": list(targets), "prereq": {t: [a for a, b, _ in edges if b == t] for t in targets}}
     mastery = te.MemMastery(scope, blind=c["condition"] == "agent_no_bkt", params=params)
     if c["prior"]:
         row["prior_record"] = te.prior_record(card_bank, scope, learner, mastery, random.Random(base + 3))
     row["start_p"] = {k: round(v, 3) for k, v in mastery.p.items()}
+    mastery.trace.clear()   # 과거 기록은 빼고 세션 안의 답만 (history 와 같은 순서·같은 수)
     cond, cap = c["condition"], c["cap"]
     if cond == "fixed":
         ep = te.fixed(scope, targets, learner, draw, mastery, cap)
@@ -159,9 +180,10 @@ def run_one(cmap: ag.ConceptMap, card_bank: dict, card: int, profile: str, seed:
         agent_map = cmap
         if cond == "agent_no_prereq":
             agent_map = ag.ConceptMap(cmap.labels, cmap.desc, [], cmap.confusable)
-        order = order_for(cond)
-        ep, s = te.agent(agent_map, targets, learner, draw, mastery, cap, title=card_bank.get("title", ""), order=order)
-        row["order"] = ag.order_label(order)
+        order, evidence = order_for(cond), evidence_for(cond)
+        ep, s = te.agent(agent_map, targets, learner, draw, mastery, cap, title=card_bank.get("title", ""), order=order,
+                         evidence=evidence)
+        row["order"] = ag.order_label(order, evidence)
         row["calls"] = s.calls
         row["go_main_refused"] = s.go_main_refused
         row["ask_refused"] = s.ask_refused   # 물어야 할 목표와 다른 개념을 골라 거절된 횟수 (#289)
@@ -170,16 +192,20 @@ def run_one(cmap: ag.ConceptMap, card_bank: dict, card: int, profile: str, seed:
     # 세션 끝의 시스템 판정(BKT)과 숨긴 상태 (#319 진단 정확도). 범위의 개념마다
     row["end_p"] = {k: round(v, 3) for k, v in mastery.p.items()}
     row["end_known"] = sorted(c for c in scope if learner.knows(c))
+    # 퀴즈마다 답 전·뒤 알 확률 (증거 세기·가르치는 중 진단, eval.verdict)
+    for h, (_, before, after) in zip(ep.history, mastery.trace):
+        h["p_before"], h["p_after"] = round(before, 4), round(after, 4)
     row.update({"quizzes": ep.quizzes, "explains": ep.explains, "mastered_at": ep.mastered_at,
                 "targets_known": sum(learner.knows(t) for t in targets), "n_targets": len(targets),
-                "test_right": right, "test_total": total, "finished_by": ep.finished_by, "history": ep.history})
+                "test_right": right, "test_total": total, "finished_by": ep.finished_by, "history": ep.history,
+                "explained": ep.explained})
     return row
 
 
 def summarize(rows: list[dict]) -> list[dict]:
     groups: dict[tuple, list[dict]] = {}
     for r in rows:
-        groups.setdefault(tuple(r[k] for k in CELL_FIELDS) + (r["bkt"], r["inputs"], order_of(r)), []).append(r)
+        groups.setdefault(tuple(r[k] for k in CELL_FIELDS) + (r["bkt"], inputs_of(r), order_of(r)), []).append(r)
     order = {"main": 0, "ablation": 1, "conf": 2, "cap10": 3, "sens": 4, "slip": 5, "diag": 6}
     out = []
     for g, rs in sorted(groups.items(), key=lambda x: (x[0][-2], x[0][-3], not x[0][5], order.get(x[0][0], 9),
@@ -227,7 +253,7 @@ def _graph(table: list[dict], path: Path) -> None:
     except ImportError:
         return
     main = [t for t in table if t["setting"] == "main" and t["prior"] and t["bkt"] == bkt_tag(bkt.DEFAULT)]
-    conds = [c for c in ("fixed", "rules", "agent", "agent_prereq_first", PLAIN, PLAIN_EX4) if any(t["condition"] == c for t in main)]
+    conds = [c for c in ("fixed", "rules", "agent", EVIDENCE, "agent_prereq_first", PLAIN, PLAIN_EX4) if any(t["condition"] == c for t in main)]
     if not conds:
         return
     plt.rcParams["font.family"] = ["Malgun Gothic", "AppleGothic", "NanumGothic", "DejaVu Sans"]
@@ -304,9 +330,18 @@ def main() -> None:
     p.add_argument("--report", action="store_true", help="표·그래프만 다시 만든다")
     p.add_argument("--settings", nargs="*", help="이 설정만 돌린다 (예: main). 비우면 전부")
     p.add_argument("--conditions", nargs="*", help="이 조건만 돌린다 (예: plain_llm). 비우면 전부")
+    p.add_argument("--effects", help="이 선수 효과만 (예 0.5 또는 1.0,0.0). 비우면 전부")
+    p.add_argument("--seeds", help="반복 씨앗 (예 2,3). 비우면 0,1. 12/1 과 다른 표본으로 다시 잴 때")
+    p.add_argument("--out", help="결과 파일 (예 logs/eval/evidence/results.jsonl). 비우면 logs/eval/results.jsonl. 표도 그 폴더에")
     args = p.parse_args()
+    results = Path(args.out) if args.out else RESULTS
+    if not results.is_absolute():
+        results = ROOT / results
+    # 같은 씨앗을 두 번 주면 같은 세션이 두 줄로 쌓인다 (#357 리뷰): 순서는 두고 겹친 것만 뺀다
+    seeds = tuple(dict.fromkeys(int(x) for x in args.seeds.split(","))) if args.seeds else SEEDS
+    effects = {float(x) for x in args.effects.split(",")} if args.effects else None
     if args.report:
-        print(f"표: {report(load_rows())}")
+        print(f"표: {report(load_rows(results), results.parent)}")
         return
     params = parse_bkt(args.bkt)
     from db import get_conn
@@ -318,14 +353,16 @@ def main() -> None:
                                                         ([int(c) for c in bank["cards"]],)).fetchall()}
         conn.rollback()
     inputs = fingerprint(bank, cmap)
-    done = done_keys()
-    OUT.mkdir(parents=True, exist_ok=True)
+    done = done_keys(results)
+    results.parent.mkdir(parents=True, exist_ok=True)
     agent_runs = 0
-    with open(RESULTS, "a", encoding="utf-8") as f:
+    with open(results, "a", encoding="utf-8") as f:
         for c in grid():
             if args.settings and c["setting"] not in args.settings:
                 continue
             if args.conditions and c["condition"] not in args.conditions:
+                continue
+            if effects is not None and c["prereq_effect"] not in effects:
                 continue
             is_agent = uses_llm(c["condition"])
             if is_agent and not args.agent:
@@ -333,8 +370,8 @@ def main() -> None:
             for card_s, cb in bank["cards"].items():
                 cb = {**cb, "title": titles.get(int(card_s), "")}
                 for profile in profiles(cb["scope"], cb["targets"], []):
-                    for seed in SEEDS:
-                        probe = {**c, "bkt": bkt_tag(params), "inputs": inputs, "card": int(card_s), "profile": profile,
+                    for seed in seeds:
+                        probe = {**c, "bkt": bkt_tag(params), "inputs": inputs, "grading": GRADING, "card": int(card_s), "profile": profile,
                                  "seed": seed, "order": cell_order(c["condition"])}
                         if key(probe) in done:
                             continue
@@ -349,7 +386,7 @@ def main() -> None:
                             print(f"   [{agent_runs}] {c['setting']} {c['condition']} 효과 {c['prereq_effect']} 카드 {card_s} "
                                   f"{profile} {seed}: 퀴즈 {r['quizzes']} 목표 앎 {r['targets_known']}/{r['n_targets']} "
                                   f"끝 {r['finished_by']}")
-    print(f"표: {report(load_rows())}")
+    print(f"표: {report(load_rows(results), results.parent)}")
 
 
 if __name__ == "__main__":

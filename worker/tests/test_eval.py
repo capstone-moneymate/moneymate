@@ -98,6 +98,13 @@ def test_mem_mastery_blind():
     assert blind.get_mastery()["가"] == pytest.approx(bkt.DEFAULT.p_init) and blind.p["가"] > bkt.DEFAULT.p_init   # 갱신은 하지만 보여 주지 않는다
 
 
+def test_mem_mastery_case_sort_by_parts():
+    # 사례 분류는 앱(#331)처럼 사례마다: 처음 0.25, 사례 3개(찍기 1/2) 중 2개 맞힘 → 0.3421, 다 맞힘 → 0.7283 (test_bkt 손계산)
+    q = Quiz("사례 분류", "가", {"baskets": ["ㄱ", "ㄴ"], "cases": ["1", "2", "3"]}, [0, 1, 0], "", 1 / 8)
+    assert te.MemMastery(SCOPE).answer("u", q, [0, 1, 1], False, None) == pytest.approx(0.3421, abs=1e-4)
+    assert te.MemMastery(SCOPE).answer("u", q, [0, 1, 0], True, None) == pytest.approx(0.7283, abs=1e-4)
+
+
 def test_fixed_goes_in_map_order_and_explains_on_wrong():
     lr = learner(effect=0.0, p_learn=0.0)
     ep = te.fixed(SCOPE, TARGETS, lr, bk.Draw(CARD_BANK, random.Random(0)), te.MemMastery(SCOPE), cap=4)
@@ -224,8 +231,9 @@ def test_summarize_empty_test_is_none_and_inputs_split(tmp_path):
 def test_grid_counts():
     g = rn.grid()
     agent_cells = [x for x in g if x["condition"].startswith("agent")]
-    assert len(agent_cells) == 12 and all(x["prior"] for x in agent_cells)   # 12칸 × 16 (#285 예전 규칙 비교 3칸, #319 진단 1칸)
-    assert {x["condition"] for x in g if x["setting"] == "diag"} == {"fixed", "rules", "agent", rn.PLAIN}
+    # 16칸 × 16 (#285 예전 규칙 비교 3칸, #319 진단 1칸, 2026-12-04 증거 규칙 튜터 main 3칸 + diag 1칸)
+    assert len(agent_cells) == 16 and all(x["prior"] for x in agent_cells)
+    assert {x["condition"] for x in g if x["setting"] == "diag"} == {"fixed", "rules", "agent", rn.EVIDENCE, rn.PLAIN}
     assert all(x["p_learn"] == 0.0 for x in g if x["setting"] == "diag")
     assert {x["prereq_effect"] for x in agent_cells if x["condition"] == "agent_prereq_first"} == {1.0, 0.5, 0.0}
     assert all(x["conf_noise"] is None for x in g if x["setting"] != "conf")   # 확신은 conf 설정에서만
@@ -384,3 +392,30 @@ def test_plain_llm_explain_cap(monkeypatch):
     assert ep.explains == 1 and calls[2]["messages"][-1]["content"][0]["is_error"]
     assert '"max_explains": 1' in calls[0]["messages"][0]["content"]
     assert {x["condition"] for x in rn.grid() if rn.uses_llm(x["condition"]) and x["condition"].startswith("plain")} == {rn.PLAIN, rn.PLAIN_EX4}
+
+
+def test_evidence_switch_labels_and_prompt():
+    # 증거 규칙 튜터(agent_evidence)와 앱 튜터(agent)는 결과 줄의 순서 이름이 달라 섞이지 않는다. 제거 실험은 앱 튜터에서 뺀다
+    assert rn.cell_order(rn.EVIDENCE).endswith("+evidence")
+    assert not rn.cell_order("agent").endswith("+evidence")
+    assert rn.cell_order("agent_no_bkt") == rn.cell_order("agent")
+    assert rn.cell_order("agent_prereq_first") == "prereq_first"
+    rule = ag.EVIDENCE_LINES["{confirm}"]
+    # 앱 기본(ag.SYSTEM)은 증거 규칙이 없다 (12/04 재실험에서 효과 없음)
+    assert rule not in ag.SYSTEM and rule in ag.system(evidence=True) and rule not in ag.system("prereq_first", evidence=True)
+    assert "{evidence}" not in ag.SYSTEM and "{confirm}" not in ag.system(evidence=True)
+
+
+def test_trace_matches_history():
+    # 세션 안의 답마다 답 전·뒤 알 확률이 남는다 (과거 기록은 빼고)
+    m = te.MemMastery(["A"])
+    q = Quiz("O/X", "A", {"statement": "x"}, "O", "", 0.5)
+    m.answer("sim", q, "O", True, None)
+    assert m.trace == [("A", 0.25, m.p["A"])] and m.p["A"] > 0.25
+
+
+def test_key_separates_grading():
+    # 사례별 채점 줄(grading=parts)은 통째 채점 옛 줄과 같은 세션으로 보지 않는다 (#357 리뷰)
+    r = {**rn.cell("main", "agent", 0.5), "bkt": "b", "inputs": "i", "card": 1, "profile": "p", "seed": 0}
+    assert rn.key(r) != rn.key({**r, "grading": rn.GRADING})
+    assert rn.inputs_of({**r, "grading": "parts"}) == "i+parts"
