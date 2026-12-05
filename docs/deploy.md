@@ -32,7 +32,12 @@
 - 고스트 문구("개념 퀴즈는 풀 때마다 새 문제가 나와요")를 바꾸는 PR 은 013 코드가 배포된 뒤에 머지한다.
 
 **주의할 점**
-- `NEWS_INCLUDE_PENDING=true`(기본값): 검수 전 pending 카드도 보인다. 검수 후 `.env` 에 `NEWS_INCLUDE_PENDING=false`.
+- `NEWS_INCLUDE_PENDING=true`(기본값): 검수 전 pending 카드도 보인다. 검수 후 `.env` 에 `NEWS_INCLUDE_PENDING=false`. 아래 "카드 검수" 참고.
+
+**카드 검수 (2026-12-05, docs/modules/review_cards.md)**: 기술확정안 8단계의 '팀 확인'. 출제가 검증을 통과한 카드는 `pending` 으로 저장되고, 사람이 승인해야 `published` 가 된다.
+- 처음 한 번: ① 이 도구가 든 코드를 배포(`git pull` + 3번 명령, scheduler 이미지에 scripts 가 들어간다) ② `docker exec -it moneymate-scheduler python -m scripts.review_cards list` 로 쌓인 대기 카드 제목과 `!!`(금지 표현) 표시를 훑고, 이상한 카드는 `show ID` 로 본 뒤 `reject ID --by 이름 --reason 이유` ③ 나머지는 `approve --until <어제 날짜> --by 이름` ④ `.env` 에 `NEWS_INCLUDE_PENDING=false` 를 넣고 `docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d server`.
+- 날마다: 08:00 출제가 끝난 뒤 담당자가 `docker exec -it moneymate-scheduler python -m scripts.review_cards review --by 이름` 으로 하나씩 보고 a(승인)·r(거절, 이유)·s(건너뛰기). 승인 전에는 홈에 전날 승인 카드가 보인다.
+- 기록: 결정마다 `cards.model_info.reviews` 에 누가·언제·무엇을·왜가 쌓인다. `list --status all` 로 전체 상태를 본다.
 - HTTPS (2026-12-01): 도메인을 사지 않고 DuckDNS 무료 주소 `moneymate2026.duckdns.org`(C 계정, A 레코드 → EC2 IP)에 caddy 가 인증서를 받는다. EC2 IP 가 바뀌면(인스턴스 중지·시작, 재부팅은 그대로) duckdns.org 에서 그 주소의 IP 를 새 IP 로 바꾼다. 주소를 바꾸려면 `.env` 에 `SITE_HOST=<새 주소>` 를 넣고 다시 띄운다. 인증서는 `caddy_data` 볼륨에 남으니 `docker compose down -v` 를 하지 않는다(Let's Encrypt 발급 횟수 제한).
 - 캐시 (2026-12-01): `index.html`(과 SPA 경로)은 `Cache-Control: no-cache` 라 배포하면 브라우저가 바로 새 화면을 받는다. 해시가 붙은 `/assets/` 만 30일 캐시 (web/nginx.conf).
 - 세션 쿠키는 `SESSION_COOKIE_SECURE=true`(기본값, HTTPS 에서만 오간다). caddy 없이 HTTP 로만 띄울 때는 `.env` 에 false.
