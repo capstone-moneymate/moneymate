@@ -16,7 +16,7 @@
 BKT 값은 기본이 지금 앱의 값(learner.bkt.DEFAULT). --bkt 0.25,0.1,0.1 처럼 처음·배울·실수를 바꿔 돌릴 수 있다
 (사람2 가 앱 값을 바꾸기 전에 미리 보기). 결과 줄에 BKT 값이 남아 칸이 섞이지 않는다.
 
-에이전트·그냥 LLM 세션은 Opus 를 불러 비용이 든다 (모델 칸 19개 × 16 = 304 세션 약 $20: 에이전트 세션 하나 약 $0.078·그냥 LLM 약 $0.041 실측, docs/modules/eval_run.md).
+에이전트·그냥 LLM 세션은 Opus 를 불러 비용이 든다 (모델 칸 23개 × 16 = 368 세션 약 $25: 에이전트 세션 하나 약 $0.078·그냥 LLM 약 $0.041 실측, docs/modules/eval_run.md).
 결과는 세션마다 logs/eval/results.jsonl 에 한 줄씩 붙이고, 이미 있는 세션은 건너뛴다 (중간에 멈춰도 이어서).
 
     python -m eval.run                       # 비용 0: 고정·규칙만 (모든 설정)
@@ -48,6 +48,9 @@ SEEDS = (0, 1)
 PLAIN = "plain_llm"   # 그냥 LLM 조건 (#319, eval.teachers.plain_llm). 에이전트처럼 Opus 를 불러 --agent 로만 돈다
 PLAIN_EX4 = "plain_llm_ex4"   # 그냥 LLM + 설명 상한 4 (에이전트가 실제로 쓴 최대). 설명이 공짜라 유리했는지 확인 (#319)
 PLAIN_MAX_EXPLAINS = {PLAIN: None, PLAIN_EX4: 4}
+# 평가 BKT 의 채점 방식. 2026-12-04 부터 사례 분류를 사례마다 (앱 #331, teachers.MemMastery). 결과 줄에 남겨
+# 그 전(통째 채점) 줄과 이어 돌리지도 한 표로 묶지도 않는다 (#357 리뷰). 기록이 없는 옛 줄은 통째 채점
+GRADING = "parts"
 EVIDENCE = "agent_evidence"   # 앱 튜터 + 증거 규칙 두 줄 (2026-12-04 재실험, 앱에는 안 넣음)
 EFFECTS = (1.0, 0.5, 0.0)
 CELL_FIELDS = ("setting", "condition", "prereq_effect", "p_learn", "cap", "prior", "slip", "conf_noise")
@@ -131,8 +134,13 @@ def order_of(row) -> str:
     return row.get("order") or "prereq_first"
 
 
+def inputs_of(row) -> str:
+    """입력 지문 + 채점 방식. 사례별 채점 줄은 '+parts' 가 붙어 통째 채점(옛 줄)과 섞이지 않는다."""
+    return row["inputs"] + (f"+{row['grading']}" if row.get("grading") else "")
+
+
 def key(row) -> str:
-    parts = [str(row[k]) for k in CELL_FIELDS] + [row["bkt"], row["inputs"], order_of(row), str(row["card"]),
+    parts = [str(row[k]) for k in CELL_FIELDS] + [row["bkt"], inputs_of(row), order_of(row), str(row["card"]),
                                                   row["profile"], str(row["seed"])]
     return "|".join(parts)
 
@@ -152,7 +160,7 @@ def run_one(cmap: ag.ConceptMap, card_bank: dict, card: int, profile: str, seed:
                       prereq_effect=c["prereq_effect"], slip=c["slip"], conf_noise=c["conf_noise"],
                       rng=random.Random(base))
     draw = bk.Draw(card_bank, random.Random(base + 1))
-    row = {**c, "bkt": bkt_tag(params), "inputs": inputs, "card": card, "profile": profile, "seed": seed,
+    row = {**c, "bkt": bkt_tag(params), "inputs": inputs, "grading": GRADING, "card": card, "profile": profile, "seed": seed,
            "targets": list(targets), "prereq": {t: [a for a, b, _ in edges if b == t] for t in targets}}
     mastery = te.MemMastery(scope, blind=c["condition"] == "agent_no_bkt", params=params)
     if c["prior"]:
@@ -197,7 +205,7 @@ def run_one(cmap: ag.ConceptMap, card_bank: dict, card: int, profile: str, seed:
 def summarize(rows: list[dict]) -> list[dict]:
     groups: dict[tuple, list[dict]] = {}
     for r in rows:
-        groups.setdefault(tuple(r[k] for k in CELL_FIELDS) + (r["bkt"], r["inputs"], order_of(r)), []).append(r)
+        groups.setdefault(tuple(r[k] for k in CELL_FIELDS) + (r["bkt"], inputs_of(r), order_of(r)), []).append(r)
     order = {"main": 0, "ablation": 1, "conf": 2, "cap10": 3, "sens": 4, "slip": 5, "diag": 6}
     out = []
     for g, rs in sorted(groups.items(), key=lambda x: (x[0][-2], x[0][-3], not x[0][5], order.get(x[0][0], 9),
@@ -245,7 +253,7 @@ def _graph(table: list[dict], path: Path) -> None:
     except ImportError:
         return
     main = [t for t in table if t["setting"] == "main" and t["prior"] and t["bkt"] == bkt_tag(bkt.DEFAULT)]
-    conds = [c for c in ("fixed", "rules", "agent", "agent_prereq_first", PLAIN, PLAIN_EX4) if any(t["condition"] == c for t in main)]
+    conds = [c for c in ("fixed", "rules", "agent", EVIDENCE, "agent_prereq_first", PLAIN, PLAIN_EX4) if any(t["condition"] == c for t in main)]
     if not conds:
         return
     plt.rcParams["font.family"] = ["Malgun Gothic", "AppleGothic", "NanumGothic", "DejaVu Sans"]
@@ -329,7 +337,8 @@ def main() -> None:
     results = Path(args.out) if args.out else RESULTS
     if not results.is_absolute():
         results = ROOT / results
-    seeds = tuple(int(x) for x in args.seeds.split(",")) if args.seeds else SEEDS
+    # 같은 씨앗을 두 번 주면 같은 세션이 두 줄로 쌓인다 (#357 리뷰): 순서는 두고 겹친 것만 뺀다
+    seeds = tuple(dict.fromkeys(int(x) for x in args.seeds.split(","))) if args.seeds else SEEDS
     effects = {float(x) for x in args.effects.split(",")} if args.effects else None
     if args.report:
         print(f"표: {report(load_rows(results), results.parent)}")
@@ -362,7 +371,7 @@ def main() -> None:
                 cb = {**cb, "title": titles.get(int(card_s), "")}
                 for profile in profiles(cb["scope"], cb["targets"], []):
                     for seed in seeds:
-                        probe = {**c, "bkt": bkt_tag(params), "inputs": inputs, "card": int(card_s), "profile": profile,
+                        probe = {**c, "bkt": bkt_tag(params), "inputs": inputs, "grading": GRADING, "card": int(card_s), "profile": profile,
                                  "seed": seed, "order": cell_order(c["condition"])}
                         if key(probe) in done:
                             continue

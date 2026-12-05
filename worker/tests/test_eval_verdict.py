@@ -68,3 +68,24 @@ def test_paired_uses_same_sessions():
     assert res["pairs"] == 2
     assert res["point"] == pytest.approx(0.01 - 0.25)
     assert res["lo"] == res["hi"] == pytest.approx(-0.24)   # 짝마다 차이가 같아 범위도 한 점
+
+
+def test_no_pairs_reported_not_crash():
+    # 시드가 서로 달라 짝이 없으면 계산하지 않고 그 단계에 오류 글을 남긴다 (#357 리뷰)
+    rows = [row(condition="agent", seed=2, end_p={"T": 0.5}), row(condition="agent_evidence", seed=3, end_p={"T": 0.5})]
+    with pytest.raises(vd.NoPairs):
+        vd.paired(rows[:1], rows[1:], vd.brier)
+    assert "error" in vd.stage1(rows)
+
+
+def test_ablation_uses_matched_sessions():
+    # 기준 시드 2·3 중 제거 실험이 시드 2 만 있으면 시드 2 끼리만 비교한다 (#357 리뷰)
+    base = [row(setting="main", condition="agent", seed=2, targets_known=0, n_targets=1),
+            row(setting="main", condition="agent", seed=3, targets_known=1, n_targets=1)]
+    abl = [row(setting="ablation", condition="agent_no_bkt", seed=2, targets_known=0, n_targets=1)]
+    out = vd.ablation(base + abl)["agent_no_bkt"]
+    assert out["pairs"] == 1 and out["base_learned"] == 0.0 and out["learned"] == 0.0
+
+
+def test_config_of_separates_grading():
+    assert vd.config_of({"bkt": "x", "inputs": "y"}) != vd.config_of({"bkt": "x", "inputs": "y", "grading": "parts"})

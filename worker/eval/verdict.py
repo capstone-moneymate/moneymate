@@ -101,15 +101,26 @@ def false_known(rows, p: float = 0.95) -> float | None:
 
 # --- 짝 다시 뽑기 ---
 
+class NoPairs(ValueError):
+    """두 조건에 같은 세션(짝)이 하나도 없다."""
+
+
 def pair_key(r) -> tuple:
     return (r["card"], r["profile"], r["seed"], r["prereq_effect"])
 
 
+def config_of(r) -> tuple:
+    """실험 설정: BKT 값, 입력 지문, 채점 방식. 설정이 다른 줄끼리는 짝을 짓지 않는다 (#357 리뷰)."""
+    return (r["bkt"], r["inputs"], r.get("grading", "whole"))
+
+
 def paired(rows_a, rows_b, metric, n: int = N_BOOT, seed: int = 0) -> dict:
-    """b - a 차이: 점 추정, 95% 범위, 다시 뽑은 차이들. 짝이 둘 다 있는 세션만 쓴다."""
+    """b - a 차이: 점 추정, 95% 범위, 다시 뽑은 차이들. 짝이 둘 다 있는 세션만 쓴다. 짝이 없으면 NoPairs."""
     a = {pair_key(r): r for r in rows_a}
     b = {pair_key(r): r for r in rows_b}
     keys = sorted(set(a) & set(b))
+    if not keys:
+        raise NoPairs("같은 (카드, 학습자, 반복, 선수 효과) 세션이 두 조건에 하나도 없어요")
     point = metric([b[k] for k in keys]) - metric([a[k] for k in keys])
     rng = random.Random(seed)
     diffs = []
@@ -155,7 +166,10 @@ def pick(rows, setting, condition, profile=None):
 
 def stage1(rows) -> dict:
     base, new = pick(rows, "diag", BASE), pick(rows, "diag", NEW)
-    res = paired(base, new, brier)
+    try:
+        res = paired(base, new, brier)
+    except NoPairs as e:
+        return {"error": f"1단계: {e}"}
     name, share = label(res, lower_is_better=True)
     out = {"label": name, "share_better": share, **{k: res[k] for k in ("pairs", "point", "lo", "hi")},
            "go": name in ("개선", "개선 경향")}
@@ -168,7 +182,10 @@ def stage1(rows) -> dict:
 
 def stage2(rows) -> dict:
     base, new = pick(rows, "main", BASE), pick(rows, "main", NEW)
-    res = paired(base, new, learned)
+    try:
+        res = paired(base, new, learned)
+    except NoPairs as e:
+        return {"error": f"2단계: {e}"}
     ok, share = side_effect_ok(res)
     conds = (BASE, NEW, "plain_llm")
     out = {"side_effect_ok": ok, "share_above_margin": share, **{k: res[k] for k in ("pairs", "point", "lo", "hi")}}
@@ -178,12 +195,16 @@ def stage2(rows) -> dict:
 
 
 def ablation(rows) -> dict:
-    """제거 실험 (앱 튜터에서 부품 빼기, 선수 효과 0.5). 비교 기준은 같은 시드의 main agent 0.5 칸."""
-    base05 = [r for r in pick(rows, "main", BASE) if r["prereq_effect"] == 0.5]
-    out = {BASE: {"learned": learned(base05), "auc": auc(base05), "n": len(base05)}}
+    """제거 실험 (앱 튜터에서 부품 빼기, 선수 효과 0.5). 비교 기준은 같은 세션(짝)의 main agent 0.5 칸.
+    조건마다 기준과 둘 다 있는 세션만 써서, 중간에 끊긴 실행도 같은 세션끼리 비교한다 (#357 리뷰)."""
+    base05 = {pair_key(r): r for r in pick(rows, "main", BASE) if r["prereq_effect"] == 0.5}
+    out = {}
     for c in ("agent_no_bkt", "agent_no_prereq"):
-        rs = pick(rows, "ablation", c)
-        out[c] = {"learned": learned(rs), "auc": auc(rs), "n": len(rs)}
+        rs = {pair_key(r): r for r in pick(rows, "ablation", c)}
+        keys = sorted(set(base05) & set(rs))
+        b, x = [base05[k] for k in keys], [rs[k] for k in keys]
+        out[c] = {"pairs": len(keys), "base_learned": learned(b), "learned": learned(x),
+                  "base_auc": auc(b), "auc": auc(x)}
     return out
 
 
@@ -195,6 +216,10 @@ def main() -> None:
     if not path.is_absolute():
         path = ROOT / path
     rows = [json.loads(x) for x in path.read_text(encoding="utf-8").splitlines() if x.strip()]
+    configs = sorted({config_of(r) for r in rows})
+    if len(configs) > 1:   # 설정이 섞이면 어느 줄끼리 짝지을지 모호하다 (#357 리뷰)
+        raise SystemExit(f"결과 파일에 실험 설정(BKT, 입력 지문, 채점)이 {len(configs)}가지 섞여 있어요: {configs}. "
+                         "설정마다 --out 을 따로 두고 다시 돌려 주세요.")
     out = {}
     if pick(rows, "diag", BASE) and pick(rows, "diag", NEW):
         out["stage1"] = stage1(rows)
@@ -202,7 +227,7 @@ def main() -> None:
         out["stage2"] = stage2(rows)
     if pick(rows, "ablation", "agent_no_bkt") or pick(rows, "ablation", "agent_no_prereq"):
         out["ablation"] = ablation(rows)
-    if "stage1" in out and "stage2" in out:
+    if "go" in out.get("stage1", {}) and "side_effect_ok" in out.get("stage2", {}):
         out["adopt"] = out["stage1"]["go"] and out["stage2"]["side_effect_ok"]
     (path.parent / "verdict.json").write_text(json.dumps(out, ensure_ascii=False, indent=1), encoding="utf-8")
     print(json.dumps(out, ensure_ascii=False, indent=1))

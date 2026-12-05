@@ -412,3 +412,10 @@ def test_trace_matches_history():
     q = Quiz("O/X", "A", {"statement": "x"}, "O", "", 0.5)
     m.answer("sim", q, "O", True, None)
     assert m.trace == [("A", 0.25, m.p["A"])] and m.p["A"] > 0.25
+
+
+def test_key_separates_grading():
+    # 사례별 채점 줄(grading=parts)은 통째 채점 옛 줄과 같은 세션으로 보지 않는다 (#357 리뷰)
+    r = {**rn.cell("main", "agent", 0.5), "bkt": "b", "inputs": "i", "card": 1, "profile": "p", "seed": 0}
+    assert rn.key(r) != rn.key({**r, "grading": rn.GRADING})
+    assert rn.inputs_of({**r, "grading": "parts"}) == "i+parts"
