@@ -211,12 +211,16 @@ class BankQuizMaker:
         self.connect, self.rng, self.spawn, self.allowed = connect, rng or random.Random(), spawn, allowed
 
     def __call__(self, s, concept: str, kind: str) -> qz.Quiz:
-        key = key_for(s, concept, kind)
+        return self.take(key_for(s, concept, kind), s.user, s.card_id, getattr(s, "hold", None))
+
+    def take(self, key: Key, user: str, card_id: int | None = None, hold: qz.Quiz | None = None) -> qz.Quiz:
+        """이 열쇠로 그 사용자가 안 푼 문제를 꺼낸다. 없으면 새로 만들어 은행에 넣는다.
+        튜터 세션 없이도 쓴다: 복습 문제(learner/api.py)는 세션이 없어서 열쇠를 직접 만들어 넘긴다 (#354)."""
+        concept, kind = key.concept, key.kind
         with self.connect() as conn:
-            rows = unseen(conn, s.user, key)
+            rows = unseen(conn, user, key)
         # 미리 돌리기(tutor/speculate.py): 지금 풀고 있는 문제는 답이 아직 기록되지 않아 "안 푼 문제"로 보인다. 같은 문제를 빼 둔다.
         # 답이 기록된 뒤 unseen 이 빼는 것과 같게: 같은 줄, 문제 글이 같은 줄, (사례 분류) 지금 사례를 다 품은 줄
-        hold = getattr(s, "hold", None)
         if hold is not None and (hold.concept, hold.kind) == (concept, kind):
             held_id, held_stem = hold.extra.get("bank_id"), _stem(kind, hold.content)
             held_cases = _case_set(hold.content) if kind == "사례 분류" else frozenset()
@@ -231,19 +235,19 @@ class BankQuizMaker:
             q.extra["bank_id"] = bank_id
             # 마지막 안 푼 문제를 꺼냈다 (문제 글이 같은 것은 하나로 센다): 다음 것을 뒤에서 만들어 둔다
             if len({_stem(kind, r[1]) for r in rows}) == 1:
-                self.refill(key, s.card_id)
+                self.refill(key, card_id)
             return q
         # 안 푼 문제가 없다: 지금처럼 새로 만든다 (사용자가 기다린다). 만든 문제는 은행에 넣어 다른 사용자가 쓰게 한다.
         # 그 사용자가 푼 문제와 은행 문제를 avoid 로 알려 같은 문제를 다시 만들지 않게 한다 (#316)
-        avoid = self._avoid(key, s.user)
+        avoid = self._avoid(key, user)
         q = qz.generate(kind, concept, key.desc, list(key.pair) if key.pair else None,
-                        list(key.terms) if key.terms else None, card_id=s.card_id, avoid=avoid)
+                        list(key.terms) if key.terms else None, card_id=card_id, avoid=avoid)
         try:
             with self.connect() as conn:
                 q.extra["bank_id"] = insert(conn, q, key)
         except Exception as e:   # 은행에 못 넣어도 퀴즈는 낸다 (답은 bank_quiz_id 없이 기록된다)
             log.warning("만든 퀴즈를 은행에 넣지 못했어요 (%s / %s): %s", concept, kind, e)
-        self.refill(key, s.card_id)
+        self.refill(key, card_id)
         return q
 
     def _avoid(self, key: Key, user: str | None = None) -> list[str]:

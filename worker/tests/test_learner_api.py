@@ -138,8 +138,9 @@ QUIZ_OUT = {"quiz_id": 9, "node_id": 3, "concept": "EPS", "kind": "용어 뜻",
 def review_calls(monkeypatch):
     seen = {"made": []}
 
-    def make_quiz(kind, concept, desc, pair=None):
+    def make_quiz(kind, concept, desc, pair=None, user=None):
         seen["made"].append((kind, concept, desc, pair))
+        seen["user"] = user
         return "만든 문제"
 
     def save(conn, user_id, node_id, quiz):
@@ -160,6 +161,7 @@ def test_review_quiz_makes_and_saves_new_quiz(client, review_calls, monkeypatch)
     assert r.json() == QUIZ_OUT                       # 정답·해설은 응답에 없다
     assert review_calls["made"] == [("용어 뜻", "EPS", "주당순이익", None)]
     assert review_calls["saved"] == (USER, 3, "만든 문제")
+    assert review_calls["user"] == USER               # 그 사용자가 안 푼 은행 문제를 꺼내려고 사용자를 넘긴다 (#354)
 
 
 def test_review_quiz_passes_the_confusable_pair_to_the_generator(client, review_calls, monkeypatch):
@@ -188,7 +190,7 @@ def test_review_quiz_not_due_is_409(client, review_calls, monkeypatch):
 
 
 def test_review_quiz_generation_failure_is_503(client, review_calls, monkeypatch):
-    def broken(kind, concept, desc):
+    def broken(kind, concept, desc, pair=None, user=None):
         raise RuntimeError("월 한도")
 
     monkeypatch.setattr(api.review, "prepare",
@@ -221,3 +223,25 @@ def test_review_answer_passes_values_and_maps_errors(client, monkeypatch):
     assert client.post("/learner/review/answer", json=body | {"quiz_id": 404}).status_code == 404
     assert client.post("/learner/review/answer", json=body | {"quiz_id": 409}).status_code == 409
     assert client.post("/learner/review/answer", json=body | {"confidence": 3}).status_code == 422
+
+
+def test_make_quiz_takes_from_the_bank_with_the_review_key(monkeypatch):
+    """복습 문제는 문제 은행에서 꺼낸다 (#354): 열쇠는 (개념, 종류, 설명, 쌍), 사용자를 함께 넘긴다."""
+    from tutor import bank
+
+    taken = []
+
+    class Maker:
+        def __init__(self, connect):
+            pass
+
+        def take(self, key, user):
+            taken.append((key, user))
+            return "은행 문제"
+
+    monkeypatch.setattr(bank, "BankQuizMaker", Maker)
+    monkeypatch.setattr(api, "_BANK", None)
+    assert api.make_quiz("용어 뜻", "EPS", "주당순이익", None, user=USER) == "은행 문제"
+    assert api.make_quiz("헷갈리는 쌍", "영업이익", "두 설명", ["영업이익", "당기순이익"], user=USER) == "은행 문제"
+    assert taken == [(bank.Key("EPS", "용어 뜻", "주당순이익"), USER),
+                     (bank.Key("영업이익", "헷갈리는 쌍", "두 설명", ("영업이익", "당기순이익")), USER)]
