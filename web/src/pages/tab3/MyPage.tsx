@@ -1,12 +1,11 @@
 import { ReactFlowProvider } from '@xyflow/react'
 import { Link, useSearchParams } from 'react-router'
 import { useLogout, useMe } from '@/api/auth'
-import { useCalibration, useReviews } from '@/api/learner'
+import { useReviews } from '@/api/learner'
 import { useCalendar, useCausalMap, useSummary } from '@/api/mypage'
 import { Mate } from '@/components/Mate'
 import { OpenSourceNotice } from '@/components/OpenSourceNotice'
 import { CausalMapView } from '@/pages/tab3/CausalMapView'
-import { ConfidenceCard } from '@/pages/tab3/ConfidenceCard'
 import { ReviewQueueCard } from '@/pages/tab3/ReviewQueueCard'
 import { StudyCalendar } from '@/pages/tab3/StudyCalendar'
 
@@ -14,7 +13,7 @@ type View = 'calendar' | 'learn' | 'map'
 
 /**
  * 탭3 마이페이지 (2026-11-21 시안 tab3_01·02). 위: 프로필(닉네임·연속 학습·푼 카드뉴스 수),
- * 가운데 탭: 달력(문제를 푼 날 표시, 누르면 그날 카드뉴스·퀴즈 다시 보기) / 내 학습(오늘의 복습·확신 점검,
+ * 가운데 탭: 달력(문제를 푼 날 표시, 누르면 그날 카드뉴스·퀴즈 다시 보기) / 내 학습(오늘의 복습,
  * 추가 구현 2-7) / 인과 지도. 고른 탭은 ?view=learn, ?view=map 으로 주소에 남겨 뒤로 가기로 돌아와도 그대로다.
  */
 export const MyPage = () => {
@@ -143,10 +142,9 @@ const TabButton = ({ active, label, icon, onClick }: TabButtonProps) => (
   </button>
 )
 
-/** 내 학습 탭: 오늘의 복습(FSRS 복습 목록)과 확신 점검(2 × 2 표). 둘은 따로 불러와서 한쪽이 실패해도 다른 쪽은 보인다 */
+/** 내 학습 탭: 오늘의 복습(FSRS 복습 목록) */
 const LearnPanel = () => {
   const reviews = useReviews()
-  const calibration = useCalibration()
 
   return (
     <div className="space-y-5 px-5">
@@ -155,10 +153,6 @@ const LearnPanel = () => {
         <p className="text-sub text-sm font-semibold">오늘의 복습을 불러오지 못했어요</p>
       )}
       {reviews.data && <ReviewQueueCard queue={reviews.data} />}
-      {calibration.isError && (
-        <p className="text-sub text-sm font-semibold">확신 점검을 불러오지 못했어요</p>
-      )}
-      {calibration.data && <ConfidenceCard calibration={calibration.data} />}
     </div>
   )
 }
