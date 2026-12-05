@@ -29,12 +29,19 @@ class MemMastery:
         self.params = params
         self.p = {c: params.p_init for c in concepts}
         self.blind = blind
+        # 답마다 (개념, 답 전 알 확률, 답 뒤 알 확률). 증거 세기·가르치는 중 진단을 세션 기록으로 바로 계산한다 (2026-12-04)
+        self.trace: list[tuple[str, float, float]] = []
 
     def get_mastery(self, user_id=None) -> dict[str, float]:
         return {c: self.params.p_init for c in self.p} if self.blind else dict(self.p)
 
     def answer(self, user_id, quiz, response, correct, confidence, **kw) -> float:
-        self.p[quiz.concept] = bkt.update(self.p.get(quiz.concept, self.params.p_init), correct, quiz.guess_p, self.params)
+        # 사례 분류는 앱(tutor.mastery, #331)처럼 사례마다 채점한 결과로 한 번에 고친다
+        parts = kw.get("parts") or qz.grade_parts(quiz, response)
+        prev = self.p.get(quiz.concept, self.params.p_init)
+        self.p[quiz.concept] = (bkt.update_parts(prev, parts, qz.part_guess(quiz), self.params) if parts
+                                else bkt.update(prev, correct, quiz.guess_p, self.params))
+        self.trace.append((quiz.concept, prev, self.p[quiz.concept]))
         return self.params.p_init if self.blind else self.p[quiz.concept]
 
 
@@ -44,6 +51,7 @@ class Episode:
     targets: list[str]
     quizzes: int = 0
     explains: int = 0
+    explained: list[dict] = field(default_factory=list)   # 설명마다 {"concept", "knew"}: 이미 아는 개념이면 헛설명
     mastered_at: int | None = None
     history: list[dict] = field(default_factory=list)
     finished_by: str = ""
@@ -67,6 +75,7 @@ def _ask(q: qz.Quiz, learner: Learner, mastery, ep: Episode, conf_on: bool = Tru
 
 
 def _explain(concept: str, learner: Learner, ep: Episode):
+    ep.explained.append({"concept": concept, "knew": learner.knows(concept)})
     learner.study(concept, "explain")
     ep.explains += 1
     ep.check(learner)
@@ -131,12 +140,14 @@ def rules(scope, targets, edges, learner: Learner, draw, mastery, cap: int) -> E
 
 
 def agent(cmap: ag.ConceptMap, targets, learner: Learner, draw, mastery, cap: int, title: str = "",
-          order: str = ag.DEFAULT_ORDER) -> tuple[Episode, ag.Session]:
+          order: str = ag.DEFAULT_ORDER, evidence: bool = False) -> tuple[Episode, ag.Session]:
     """튜터 에이전트로 가르친다 (Opus 호출, 비용 발생). 설명 사건이 오면 학습자가 배울 기회를 얻는다.
-    확신은 학습자가 낸 것을 그대로 넘긴다 (Learner.conf_noise 가 None 이면 None)."""
+    확신은 학습자가 낸 것을 그대로 넘긴다 (Learner.conf_noise 가 None 이면 None).
+    evidence=True 는 앱에 넣지 않은 증거 규칙 두 줄을 더한 튜터 (1-5 조건 agent_evidence, tutor.agent.EVIDENCE_LINES)."""
     ep = Episode(targets)
     ep.check(learner)
-    s = ag.Session("sim", cmap, targets, mastery, card=title, max_quizzes=cap, quiz_maker=draw, order=order)
+    s = ag.Session("sim", cmap, targets, mastery, card=title, max_quizzes=cap, quiz_maker=draw, order=order,
+                   evidence=evidence)
     seen = 0
     s = ag.start(s)
     while True:

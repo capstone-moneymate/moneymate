@@ -139,6 +139,7 @@ class Session:
     go_main_refused: int = 0        # 일찍 끝내려다 거절된 횟수 (#254)
     ask_refused: int = 0            # 물어야 할 목표와 다른 개념을 골라 거절된 횟수 (#289)
     order: str = "target_first"     # 개념 순서 규칙 (아래 ORDER_RULES·DEFAULT_ORDER, #285)
+    evidence: bool = False          # 증거 규칙 두 줄을 넣는가 (EVIDENCE_LINES). 앱은 끔. 1-5 조건 agent_evidence 만 켠다
     log: list[dict] = field(default_factory=list)     # 단계마다 고른 도구·입력·이유
     events: list[dict] = field(default_factory=list)  # 화면에 보여 줄 것 (설명, 퀴즈, 끝)
     # 아래 셋은 미리 돌리기(tutor/speculate.py)의 복사본 세션만 쓴다. 실제 세션에서는 비어 있다
@@ -160,8 +161,10 @@ DEFAULT_ORDER = "target_first"
 ORDER_VERSION = {"target_first": "target_first+start+cover+base+check"}
 
 
-def order_label(order: str) -> str:
-    return ORDER_VERSION.get(order, order)
+def order_label(order: str, evidence: bool = False) -> str:
+    """1-5 결과 줄에 남기는 튜터 규칙 이름. 증거 규칙을 넣은 target_first 는 +evidence 를 붙여 앱 튜터 결과와 섞지 않는다."""
+    label = ORDER_VERSION.get(order, order)
+    return label + "+evidence" if evidence and order == "target_first" else label
 
 SYSTEM_LINES = [
     "너는 경제 초보자 학습 서비스의 튜터다. 뉴스 본 문제 전에, 그 뉴스를 이해하는 데 필요한 목표 개념을 짧게 확인하고 가르친다.",
@@ -171,8 +174,10 @@ SYSTEM_LINES = [
     "{order}",
     "{must_ask}",
     "{check}",
+    "{evidence}",
     "퀴즈 종류 고르는 근거:",
     "- 처음 보는 개념(알 확률 낮고 기록 없음) → 용어 뜻",
+    "{confirm}",
     "- 헷갈리기 쉬운 이웃(confusable)이 있음 → 헷갈리는 쌍",
     "- 긴가민가(맞혔지만 애매해요, 알 확률 중간) → 찍기 어려운 칩 빈칸·사례 분류",
     "- 확신했는데 틀렸던 개념 → 틀린 설명",
@@ -207,9 +212,31 @@ ORDER_LINES = {
 }
 
 
-def system(order: str = DEFAULT_ORDER) -> str:
-    """튜터 규칙 글. 개념 순서·물어야 할 목표·아는 목표 확인·끝내기 줄이 order 에 따라 바뀐다 (#285, #346). None 인 줄은 뺀다."""
-    lines = (ORDER_LINES[line][order] if line in ORDER_LINES else line for line in SYSTEM_LINES)
+# 증거 규칙 (2026-12-04, 1-5 설계 검증 2번 "증거가 강한 퀴즈" ❌ 대응). target_first 에만 넣는다.
+# 미리 정한 기준으로 잰 1-5 재실험에서 진단(판정 오차)이 좋아지지 않아 앱에는 넣지 않았다 (기본 끔, docs/modules/eval_run.md 12/04).
+# 1-5 조건 agent_evidence 로 다시 잴 수 있게 글은 남겨 둔다.
+# 2026-12-03: 1-5 증거 측정에서 에이전트가 용어 뜻(3지선다)을 85번 내 판정이 흐려졌다. 종류마다 증거 세기를 몰라서였다
+# 횟수는 learner/bkt.py 기본값(처음 0.25·배움 0.2·실수 0.1)으로 0.95 까지 연달아 맞힌 수 (learner_bkt.md 민감도 참고)
+EVIDENCE_LINES = {
+    "{evidence}": ("찍어서 맞힐 확률은 퀴즈 종류마다 코드가 계산해 알 확률에 넣는다. 처음 보는 개념이 '앎'이 되려면 연달아 맞혀야 하는 횟수가 "
+                   "보통 칩 빈칸·사례 분류 2번, 짝 맞추기 3번, 용어 뜻 4번, O/X 5번이다. 찍기 어려운 퀴즈일수록 맞혔을 때 '안다'는 증거가 강하다. "
+                   "그래서 max_quizzes 가 6이면 '앎'까지 올릴 수 있는 개념은 용어 뜻으로 열면 2개쯤, 처음부터 찍기 어려운 종류로 물으면 3개까지다."),
+    "{confirm}": "- 용어 뜻이나 O/X 를 맞혔으면, 퀴즈가 남아 있을 때 같은 개념을 찍기 어려운 종류(사례 분류·칩 빈칸)로 한 번 더 확인한다. "
+                 "찍어서 맞혔을 수 있기 때문이다.",
+}
+
+
+def system(order: str = DEFAULT_ORDER, evidence: bool = False) -> str:
+    """튜터 규칙 글. 개념 순서·물어야 할 목표·아는 목표 확인·끝내기 줄이 order 에 따라 바뀐다 (#285, #346). None 인 줄은 뺀다.
+    증거 규칙 두 줄은 target_first 이고 evidence 일 때만 넣는다."""
+    def pick(line):
+        if line in ORDER_LINES:
+            return ORDER_LINES[line][order]
+        if line in EVIDENCE_LINES:
+            return EVIDENCE_LINES[line] if evidence and order == "target_first" else None
+        return line
+
+    lines = (pick(line) for line in SYSTEM_LINES)
     return "\n".join(line for line in lines if line is not None)
 
 
@@ -359,7 +386,7 @@ def _call(s: Session):
     return create(
         "tutor", card_id=s.card_id, note=f"user={s.user} call={s.calls}" + (f" spec={s.spec}" if s.spec else ""),
         model=MODEL, max_tokens=4000,
-        system=system(s.order), tools=tools(s.cmap),
+        system=system(s.order, s.evidence), tools=tools(s.cmap),
         tool_choice={"type": "auto", "disable_parallel_tool_use": True},
         output_config={"effort": EFFORT}, messages=s.messages,
         # 프롬프트 캐싱: 매번 대화 전체를 다시 보내므로, 앞에서 보낸 부분(도구·규칙·지난 대화)을 서버가 5분 기억해
