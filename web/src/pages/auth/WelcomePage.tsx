@@ -1,34 +1,24 @@
 import { useEffect, useRef, useState } from 'react'
-import { Link, useNavigate } from 'react-router'
+import { Link, useNavigate, useOutletContext } from 'react-router'
 import { markEntered } from '@/lib/entry'
 
 const SIGNUP = '/login?mode=signup&next=/'
 const LOGIN = '/login?next=/'
 
-/** 처음 화면(스플래시)이 걷히기까지 걸리는 시간. landing.css 의 애니메이션 길이와 맞춘다 */
-const SPLASH_MS = 2680
-
 /**
  * 앱 시작 화면 (/welcome). UI 시안 docs/design/index.html 을 옮긴 소개 화면이다.
- * 처음 열 때만 나온다: 무료로 시작하기(가입) · 로그인 없이 둘러보기 · 로그인.
+ * 처음 열 때만 나온다 (그 앞의 스플래시는 components/Splash.tsx, 열 때마다 나온다): 무료로 시작하기(가입) · 로그인 없이 둘러보기 · 로그인.
  * 둘러보기를 고르면 익명 ID 로 쓰고, 나중에 마이페이지에서 가입할 수 있다.
  * 소개 구역의 뉴스 제목·달력·숫자는 서비스를 설명하는 예시이고 화면에도 그렇게 적는다.
  */
 export const WelcomePage = () => {
   const navigate = useNavigate()
-  const [ready, setReady] = useState(
-    () => window.matchMedia('(prefers-reduced-motion: reduce)').matches,
-  )
+  // 스플래시(AppLayout 이 앱을 열 때마다 보여 준다)가 걷힌 뒤에 맨 위 글자가 등장한다
+  const { splashDone: ready } = useOutletContext<{ splashDone: boolean }>()
   const scrollRef = useRef<HTMLDivElement>(null)
   const heroCta = useRef<HTMLAnchorElement>(null)
   const finalCta = useRef<HTMLAnchorElement>(null)
   const [dock, setDock] = useState(false)
-
-  useEffect(() => {
-    if (ready) return
-    const timer = window.setTimeout(() => setReady(true), SPLASH_MS)
-    return () => window.clearTimeout(timer)
-  }, [ready])
 
   // 아래 붙는 시작 버튼: 맨 위 버튼과 맨 아래 버튼이 둘 다 화면 밖일 때만 보인다
   useEffect(() => {
@@ -55,8 +45,6 @@ export const WelcomePage = () => {
 
   return (
     <div className={`landing ${ready ? 'ready' : ''}`}>
-      {!ready && <Splash onSkip={() => setReady(true)} />}
-
       <div ref={scrollRef} className="l-scroll">
         <header className="hero">
           <div className="bar">
@@ -164,104 +152,6 @@ const INK = '#2B3344'
 
 /** 등장 순서 (landing.css 가 --n × 70ms 만큼 늦춘다) */
 const n = (order: number) => ({ '--n': order }) as React.CSSProperties
-
-/** 흩어진 아이콘 한 개의 자리·기울기·늦춤 */
-const spot = (x: number, y: number, r: number, d: number, s?: number) =>
-  ({
-    '--x': `${x}%`,
-    '--y': `${y}%`,
-    '--r': `${r}deg`,
-    '--d': `${d}s`,
-    ...(s ? { '--s': `${s}px` } : {}),
-  }) as React.CSSProperties
-
-const ICON_PATHS = {
-  candle: (
-    <>
-      <path d="M11 3v5M11 22v7M21 6v6M21 20v6" />
-      <rect x="7" y="8" width="8" height="14" rx="2" />
-      <rect x="17" y="12" width="8" height="8" rx="2" />
-    </>
-  ),
-  coin: (
-    <>
-      <circle cx="16" cy="16" r="11" />
-      <path d="M10.5 12l2.6 8 2.9-7 2.9 7 2.6-8M10 15.5h12" />
-    </>
-  ),
-  up: <path d="M4 23l8-8 5 5 10-11M20 9h7v7" />,
-  card: (
-    <>
-      <rect x="6" y="4" width="20" height="24" rx="4" />
-      <path d="M11 11h10M11 16h10M11 21h6" />
-    </>
-  ),
-}
-
-const SPLASH_ICONS: [keyof typeof ICON_PATHS, React.CSSProperties][] = [
-  ['candle', spot(9, 9, -14, 0.05)],
-  ['coin', spot(74, 7, 12, 0.22, 34)],
-  ['up', spot(84, 26, -10, 0.12)],
-  ['card', spot(16, 29, 16, 0.4, 26)],
-  ['up', spot(6, 66, 10, 0.28, 32)],
-  ['card', spot(82, 68, -18, 0.44, 26)],
-  ['coin', spot(26, 77, -8, 0.16, 34)],
-  ['candle', spot(62, 80, 14, 0.32)],
-  ['up', spot(82, 90, -12, 0.08, 28)],
-  ['card', spot(46, 93, 20, 0.38, 26)],
-]
-
-/** 처음 들어올 때 한 번: 아이콘이 튀어나오고 워드마크가 올라온 뒤 흰 띠가 화면을 덮으며 걷힌다 */
-const Splash = ({ onSkip }: { onSkip: () => void }) => (
-  <div className="splash" onClick={onSkip}>
-    <div className="splash-icons" aria-hidden>
-      {SPLASH_ICONS.map(([name, style], i) => (
-        <svg key={i} viewBox="0 0 32 32" style={style}>
-          {ICON_PATHS[name]}
-        </svg>
-      ))}
-    </div>
-    <div className="splash-core">
-      <svg className="splash-face" viewBox="0 0 200 200" aria-hidden>
-        <circle cx="100" cy="100" r="88" fill="#FFC94D" stroke="#fff" strokeWidth="6" />
-        <ellipse cx="74" cy="92" rx="19" ry="23" fill="#fff" stroke={INK} strokeWidth="5" />
-        <ellipse cx="126" cy="92" rx="19" ry="23" fill="#fff" stroke={INK} strokeWidth="5" />
-        <circle cx="79" cy="97" r="9" fill={INK} />
-        <circle cx="131" cy="97" r="9" fill={INK} />
-        <path
-          d="M82 134q18 16 36 0"
-          fill="none"
-          stroke={INK}
-          strokeWidth="6"
-          strokeLinecap="round"
-        />
-      </svg>
-      <div className="l-display" aria-label="MONEYMATE">
-        {[...'MONEYMATE'].map((ch, i) => (
-          <span key={i} aria-hidden style={{ '--i': i } as React.CSSProperties}>
-            {ch}
-          </span>
-        ))}
-      </div>
-      <p className="splash-tag">하루 5분, 뉴스로 배우는 투자</p>
-    </div>
-    <svg className="ribbons" viewBox="0 0 390 844" preserveAspectRatio="xMidYMid slice" aria-hidden>
-      <path
-        className="rb-lemon"
-        pathLength="1"
-        d="M-70 760 C 120 700, 300 640, 250 470 S 60 300, 200 190 S 400 80, 470 -40"
-      />
-      <path
-        className="rb-white"
-        pathLength="1"
-        d="M-90 900 C 160 820, 60 560, 215 430 S 320 150, 480 -70"
-      />
-    </svg>
-    <button type="button" className="skip">
-      건너뛰기
-    </button>
-  </div>
-)
 
 /** 맨 위 그림: 마스코트가 오늘의 뉴스 카드를 들고 있다 */
 const HeroStage = () => (
