@@ -72,7 +72,8 @@ def shuffle_options(content: dict, key: int, rng: random.Random) -> tuple[dict, 
 
 def prepare(conn, user_id: str, node_id: int, now: datetime | None = None) -> dict:
     """문제를 내기 전에 확인한다. 아직 안 푼 문제가 있으면 {"pending": 문제}, 없으면 새로 만들 재료
-    {"concept", "desc", "kind", "pair"} 를 돌려준다 (pair 는 헷갈리는 쌍일 때만 [개념, 이웃], 아니면 None).
+    {"concept", "desc", "kind", "pair", "others"} 를 돌려준다 (pair 는 헷갈리는 쌍일 때만 [개념, 이웃], 아니면 None).
+    others 는 이번 종류를 못 만들 때 대신 낼 다른 종류들의 {"kind", "desc", "pair"} (#375).
     오늘 복습 목록에 없으면 NotDue."""
     due = state.due_reviews(conn, user_id, now)
     if node_id not in [i["node_id"] for i in due["items"]]:
@@ -95,11 +96,19 @@ def prepare(conn, user_id: str, node_id: int, now: datetime | None = None) -> di
     ).fetchone()
     desc = description or _term_desc(conn, label, aliases)
     near = neighbours(conn, node_id)
+    kinds = KINDS_WITH_PAIR if near else KINDS
     kind = pick_kind(issued, bool(near))
-    if kind != PAIR:
-        return {"concept": label, "desc": desc, "kind": kind, "pair": None}
-    other, other_desc = near[issued_pair % len(near)]   # 쌍 문제를 낼 때마다 다음 이웃
-    return {"concept": label, "desc": pair_desc(label, desc, other, other_desc), "kind": kind, "pair": [label, other]}
+
+    def material(k: str) -> dict:
+        if k != PAIR:
+            return {"kind": k, "desc": desc, "pair": None}
+        other, other_desc = near[issued_pair % len(near)]   # 쌍 문제를 낼 때마다 다음 이웃
+        return {"kind": k, "desc": pair_desc(label, desc, other, other_desc), "pair": [label, other]}
+
+    # 이번 종류를 못 만들면 대신 낼 다른 종류: 돌아가는 순서대로 그다음부터 (#375)
+    start = kinds.index(kind)
+    others = [material(kinds[(start + i) % len(kinds)]) for i in range(1, len(kinds))]
+    return {"concept": label, **material(kind), "others": others}
 
 
 def save(conn, user_id: str, node_id: int, quiz, rng: random.Random | None = None) -> dict:

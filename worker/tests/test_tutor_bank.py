@@ -490,6 +490,21 @@ def test_review_takes_from_the_bank_without_llm(conn, monkeypatch):
     assert gen.calls == [] and q.extra["bank_id"] in (a, b)
 
 
+def test_take_without_make_only_uses_the_bank(conn, monkeypatch):
+    """make=False: 안 푼 문제가 있으면 꺼내고, 없으면 만들지 않고 None (복습 대체 문제, #375)."""
+    w = World(conn)
+    gen = FakeGenerate(monkeypatch)
+    key = review_key(w)
+    spawned = []
+    maker = maker_of(w, spawn=spawned.append)
+    assert maker.take(key, w.user, make=False) is None
+    a = w.put(key, "하나")
+    assert maker.take(key, w.user, make=False).extra["bank_id"] == a   # 마지막 안 푼 문제여도
+    assert gen.calls == [] and spawned == []                            # 뒤에서 채우기도 하지 않는다 (#376 리뷰)
+    maker.take(key, w.user)
+    assert len(spawned) == 1                                            # 기본(make=True)은 그대로 채운다
+
+
 def test_review_skips_what_the_user_already_solved_in_review(conn, monkeypatch):
     """복습 기록에는 은행 번호가 없지만, 문제 글이 같으면 푼 것으로 보고 다시 내지 않는다."""
     w = World(conn)

@@ -213,9 +213,11 @@ class BankQuizMaker:
     def __call__(self, s, concept: str, kind: str) -> qz.Quiz:
         return self.take(key_for(s, concept, kind), s.user, s.card_id, getattr(s, "hold", None))
 
-    def take(self, key: Key, user: str, card_id: int | None = None, hold: qz.Quiz | None = None) -> qz.Quiz:
+    def take(self, key: Key, user: str, card_id: int | None = None, hold: qz.Quiz | None = None,
+             make: bool = True) -> qz.Quiz | None:
         """이 열쇠로 그 사용자가 안 푼 문제를 꺼낸다. 없으면 새로 만들어 은행에 넣는다.
-        튜터 세션 없이도 쓴다: 복습 문제(learner/api.py)는 세션이 없어서 열쇠를 직접 만들어 넘긴다 (#354)."""
+        튜터 세션 없이도 쓴다: 복습 문제(learner/api.py)는 세션이 없어서 열쇠를 직접 만들어 넘긴다 (#354).
+        make=False 면 은행에 있는 것만 꺼내고, 없으면 만들지 않고 None (복습 대체 문제, #375)."""
         concept, kind = key.concept, key.kind
         with self.connect() as conn:
             rows = unseen(conn, user, key)
@@ -233,10 +235,13 @@ class BankQuizMaker:
             q = qz.Quiz(kind, concept, content, answer_key, explanation, guess_p, notes=notes or None)   # 사례 이유·오답 설명 (#331·#344)
             q = qz.shuffle(qz.fit_cases(q, self.rng), self.rng)   # 예전 사례 4개 문제는 3개로 (#323)
             q.extra["bank_id"] = bank_id
-            # 마지막 안 푼 문제를 꺼냈다 (문제 글이 같은 것은 하나로 센다): 다음 것을 뒤에서 만들어 둔다
-            if len({_stem(kind, r[1]) for r in rows}) == 1:
+            # 마지막 안 푼 문제를 꺼냈다 (문제 글이 같은 것은 하나로 센다): 다음 것을 뒤에서 만들어 둔다.
+            # make=False(복습 대체 문제)는 뒤에서도 만들지 않는다 (#376 리뷰)
+            if make and len({_stem(kind, r[1]) for r in rows}) == 1:
                 self.refill(key, card_id)
             return q
+        if not make:
+            return None
         # 안 푼 문제가 없다: 지금처럼 새로 만든다 (사용자가 기다린다). 만든 문제는 은행에 넣어 다른 사용자가 쓰게 한다.
         # 그 사용자가 푼 문제와 은행 문제를 avoid 로 알려 같은 문제를 다시 만들지 않게 한다 (#316)
         avoid = self._avoid(key, user)
