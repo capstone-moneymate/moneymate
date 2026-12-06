@@ -576,3 +576,10 @@ def test_match_swapped_meanings_fail_check(monkeypatch):
 def test_match_problem_text_ignores_meaning_order():
     a = {"terms": MATCH_TERMS, "meanings": ["가", "나", "다"]}
     assert qz.problem_text("짝 맞추기", a) == qz.problem_text("짝 맞추기", a | {"meanings": ["다", "가", "나"]})
+
+
+def test_prompts_limit_absolute_wording():
+    """'항상' 같은 단정 표현: 출제는 예외가 없을 때만 쓰고, 검사는 예외가 있으면 거짓으로 본다 (2026-12-06 사람 채점 1번, #375).
+    실제 모델이 거르는지는 채점한 70개로 확인했다 (docs/modules/tutor_quiz.md)."""
+    assert "예외가 없을 때만" in qz.SYSTEM and "항상" in qz.SYSTEM
+    assert "예외가 하나라도 있으면 거짓" in qz.CHECK_SYSTEM
