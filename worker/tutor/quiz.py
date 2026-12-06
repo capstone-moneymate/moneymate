@@ -29,10 +29,13 @@
 정답 위치 (#231): LLM 에게 칩 번호를 세게 하지 않는다. 2026-11-24 칩 빈칸 6번 중 5번 Haiku 가 칩 번호를 1부터 세서
 (코드는 0부터) 모양 검사는 통과하고 정답이 틀렸다. 그래서 칩 빈칸 정답은 칩 글자 그대로 받고 코드가 번호로 바꾼다.
 또 LLM 은 정답을 첫 보기에 두는 버릇이 있어서 (용어 뜻·헷갈리는 쌍 4번 모두 0번) generate 가 보기·칩·사례 순서를 섞고
-정답 번호를 따라 옮긴다. 그래야 찍어서 맞힐 확률이 위 표대로 된다. O/X 는 늘 O, X 순서. 짝 맞추기는 뜻을 용어 순서대로 받고
+정답 번호를 따라 옮긴다. 그래야 찍어서 맞힐 확률이 위 표대로 된다. O/X 는 늘 O, X 순서. 짝 맞추기는 뜻을 용어 이름과 짝으로 받아 용어 순서로 두고
 화면이 섞어서 보여 준다 (채점은 원래 순서 기준).
 
-내용 검사 (#234): 칩 빈칸·용어 뜻·틀린 설명·사례 분류·O/X 는 출제와 따로 부르는 검사(check)를 거친다. 아래 "내용 검사" 참고.
+내용 검사 (#234): 짝 맞추기까지 7종류 모두 출제와 따로 부르는 검사(check)를 거친다. 아래 "내용 검사" 참고.
+
+짝 맞추기 (2026-12-06): 뜻을 용어 순서대로 받았더니 avoid 를 피하려고 뜻 순서만 바꾼 문제가 은행에 쌓였다 (순서가 정답이라 통째로 틀린 문제).
+그래서 뜻을 용어 이름과 짝으로 받아 코드가 이름으로 맞추고(match_meanings), 같은 문제 비교도 뜻을 정렬하고, 내용 검사도 거친다.
 
 O/X 맞는 문장·틀린 문장 (#316): 2026-12-01 배포 문제 은행의 O/X 26개가 모두 정답 O 였다 (모두 정의 문장). 몇 번 풀면 O 만 눌러도
 맞힌다. 그래서 맞는 문장을 쓸지 틀린 문장을 쓸지 코드가 무작위로 정해 truth 로 알려 주고, 답이 truth 와 다르면 다시 낸다.
@@ -123,7 +126,8 @@ SCHEMAS = {
     "O/X": _obj({"statement": S, "answer": {"type": "boolean"}, "explanation": S}),
     "칩 빈칸": _obj({"sentence": S, "chips": {"type": "array", "items": S},
                    "answers": {"type": "array", "items": S}, "explanation": S}),   # 번호가 아니라 칩 글자 (#231)
-    "짝 맞추기": _obj({"meanings": {"type": "array", "items": S}, "explanation": S}),
+    # 뜻을 용어 순서대로 받으면 순서만 바꾼 뜻이 그대로 정답이 됐다 (2026-12-06 배포 은행 59개 중 7개). 용어 이름과 짝으로 받는다
+    "짝 맞추기": _obj({"pairs": {"type": "array", "items": _obj({"term": S, "meaning": S})}, "explanation": S}),
     "사례 분류": _obj({"baskets": {"type": "array", "items": S},
                     "cases": {"type": "array", "items": _obj({"text": S, "basket": I, "why": S})}, "explanation": S}),
 }
@@ -149,7 +153,9 @@ HOW = {
               "정답 칩을 빈칸에 그대로 넣었을 때 앞뒤 말과 이어져 문법에 맞는 자연스러운 문장이 되어야 한다. 칩은 되도록 명사(용어·대상·숫자)로 쓰고 "
               "조사는 빈칸 밖 문장에 둔다. 움직임·변화를 묻는 칩은 '줄어든다'처럼 끝까지 쓴 말로 하고 빈칸 뒤에 '한다·하는'을 또 붙이지 않는다 "
               "(나쁜 예: '현금은 ___ 한다' + 칩 '줄어들' → '줄어들 한다'. 좋은 예: '현금은 ___.' + 칩 '줄어든다'). 칩 4개는 같은 꼴(모두 명사, 또는 모두 같은 끝말)로 맞춘다.",
-    "짝 맞추기": "<terms> 의 용어마다 짧은 뜻을 같은 순서로 하나씩 쓴다. 화면이 뜻을 섞어서 보여 준다.",
+    "짝 맞추기": "<terms> 의 용어마다 짧은 뜻을 하나씩 쓴다. pairs 의 term 은 terms 의 용어 이름 그대로, meaning 은 그 용어의 뜻이다. "
+              "meaning 에 그 용어 이름을 쓰지 않는다 (답이 보인다). avoid 와 다르게 쓸 때 뜻의 순서나 짝만 바꾸지 말고 뜻 글을 새로 쓴다. "
+              "화면이 뜻을 섞어서 보여 준다.",
     "사례 분류": "바구니 2개(예: 이 개념에 해당 / 해당 안 함)와 짧은 사례 3개(사례마다 한 문장, 40자 안팎. 모바일 한 화면에 들어가게). 사례는 상황만 쓴다: 바구니 이름이나 '해당한다·아니다·~로 본다' 같은 결론을 사례 문장에 쓰지 않는다 (예: 'C회사가 사들여 금고에 보관 중인 자기주식 50만 주'). basket 은 사례가 들어갈 바구니 번호. 두 바구니 모두 한 번 이상 쓴다. why 는 그 사례가 왜 그 바구니인지 한 문장(50자 안팎, 해요체). 결론만 다시 말하지 말고 개념의 어느 조건에 맞거나 어긋나는지 쓴다 (예: '회사가 다시 사들인 주식이라 유통 주식에서 빠져요').",
 }
 
@@ -193,8 +199,8 @@ def problem_text(kind: str, content: dict) -> str:
     """사용자가 읽는 문제 글. 같은 문제인지 볼 때 쓴다. 보기·칩·사례 순서는 꺼낼 때마다 섞이므로 정렬한다.
     보기 고르기는 질문에 보기까지 붙인다: 틀린 설명·용어 뜻은 질문이 거의 늘 같고("…에 대한 설명으로 틀린 것은?") 내용은 보기에 있다."""
     c = content or {}
-    if kind == "짝 맞추기":
-        return " / ".join(c.get("meanings") or [])
+    if kind == "짝 맞추기":   # 뜻 순서만 바꾼 문제도 같은 문제다
+        return " / ".join(sorted(c.get("meanings") or [], key=stem_key))
     if kind == "사례 분류":
         return " / ".join(sorted(c.get("cases") or [], key=stem_key))   # 정리한 글자로 정렬 (따옴표 하나로 순서가 바뀌지 않게)
     head = str(c.get("question") or c.get("statement") or c.get("sentence") or "")
@@ -228,6 +234,26 @@ def answer_in_case(content: dict) -> str | None:
         if _VERDICT_END.search(k) or any(n in k for n in names):
             return case
     return None
+
+
+def match_meanings(terms: list[str], pairs: list[dict]) -> list[str]:
+    """짝 맞추기: (용어 이름, 뜻) 짝을 용어 순서의 뜻 목록으로. 순서가 아니라 이름으로 맞춘다.
+    용어가 빠지거나 겹치거나, 뜻이 비었거나 같거나, 뜻에 그 용어 이름이 들어 있으면 QuizError."""
+    by = {}
+    for p in pairs:
+        k = stem_key(p["term"])
+        if k in by:
+            raise QuizError(f"같은 용어의 뜻이 두 번 있어요: {p['term']}")
+        by[k] = p["meaning"].strip()
+    if sorted(by) != sorted(stem_key(t) for t in terms):
+        raise QuizError(f"pairs 의 용어가 terms 와 같아야 해요: {[p['term'] for p in pairs]} / {terms}")
+    meanings = [by[stem_key(t)] for t in terms]
+    if not all(meanings) or len({stem_key(m) for m in meanings}) != len(meanings):
+        raise QuizError("뜻이 비었거나 같은 뜻이 있어요")
+    for t, m in zip(terms, meanings, strict=True):
+        if stem_key(t) in stem_key(m):
+            raise QuizError(f"뜻에 그 용어 이름이 들어 있어요 (답이 보여요): {t} → {m}")
+    return meanings
 
 
 # --- 모양 검사 → Quiz ---
@@ -282,9 +308,7 @@ def to_quiz(kind: str, concept: str, data: dict, pair: list[str] | None = None,
             raise QuizError(f"정답 칩은 칩 글자 그대로 서로 다른 2개여야 해요: {answers}")
         content, key = {"sentence": data["sentence"], "chips": chips}, [chips.index(a) for a in answers]
     elif kind == "짝 맞추기":
-        if len(data["meanings"]) != len(terms or []):
-            raise QuizError(f"뜻이 용어 수({len(terms or [])})와 같아야 해요")
-        content, key = {"terms": terms, "meanings": data["meanings"]}, list(range(len(terms)))
+        content, key = {"terms": terms, "meanings": match_meanings(terms or [], data["pairs"])}, list(range(len(terms or [])))
     elif kind == "사례 분류":
         baskets, cases = data["baskets"], data["cases"]
         if len(baskets) != 2 or len(cases) != CASES:
@@ -404,8 +428,9 @@ def shuffle(q: Quiz, rng: random.Random) -> Quiz:
 # 2026-11-24 측정 (개념 5개 × 종류마다 2개, Claude 가 읽고 판정. 사람 검토 전): 검사 전 칩 빈칸 10개 중 3개, 틀린 설명 9개 중 3개가 틀린 퀴즈
 # (용어 뜻·사례 분류는 0). 검사 뒤 틀린 설명 0 / 9. 칩 빈칸은 검사로도 모자라 출제를 Sonnet 으로 (GEN_MODEL).
 
-CHECK_KINDS = ("칩 빈칸", "용어 뜻", "틀린 설명", "사례 분류", "O/X", "헷갈리는 쌍")
+CHECK_KINDS = ("칩 빈칸", "용어 뜻", "틀린 설명", "사례 분류", "O/X", "헷갈리는 쌍", "짝 맞추기")
 # O/X 는 틀린 문장을 쓰게 하면서 더함 (#316). 헷갈리는 쌍은 오답 설명이 학습자에게 보이면서 더함 (#344, #345 리뷰)
+# 짝 맞추기는 2026-12-06 배포 은행에서 용어와 뜻이 엇갈린 문제가 59개 중 7개 나와서 더함
 CHECK_MODEL = HAIKU
 TRUE, FALSE, UNSURE = "참", "거짓", "애매"
 
@@ -437,6 +462,7 @@ def claims(q: Quiz) -> list[tuple[str, bool]]:
     - 사례 분류: 사례마다 두 바구니 모두 "사례 → 바구니". 고른 바구니만 참 (두 바구니에 다 들어가는 사례를 거른다, #237 리뷰)
     - O/X: 문장 그대로. 정답이 O 면 참, X 면 거짓 (#316)
     - 헷갈리는 쌍: 보기마다 "질문의 답은 보기" (정답만 참) (#345 리뷰)
+    - 짝 맞추기: 용어마다 모든 뜻을 "용어의 뜻: 뜻" 으로 (짝인 뜻만 참, 3 × 3 = 9)
     - 용어 뜻·틀린 설명·헷갈리는 쌍: 오답 보기마다 "답이 아닌 이유" 도 참이어야 한다 (#344)
     - 해설이 있으면 "해설: …" 도 참이어야 한다 (보기는 맞는데 해설이 틀린 퀴즈를 거른다, #237 리뷰)"""
     c = q.content
@@ -464,6 +490,9 @@ def claims(q: Quiz) -> list[tuple[str, bool]]:
         out = [(c["statement"], q.key == 0)]
     elif q.kind == "헷갈리는 쌍":
         out = [(f"질문 \"{c['question']}\" 의 답은 '{o}'", i == q.key) for i, o in enumerate(c["options"])]
+    elif q.kind == "짝 맞추기":
+        out = [(f"'{t}'의 뜻: {m}", j == k) for t, k in zip(c["terms"], q.key, strict=True)
+               for j, m in enumerate(c["meanings"])]
     else:
         raise QuizError(f"검사하지 않는 종류: {q.kind}")
     if q.kind in NOTE_KINDS:   # 오답 설명도 맞는 말이어야 한다 (#344)

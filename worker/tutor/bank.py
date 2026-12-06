@@ -418,7 +418,7 @@ def answer_text(kind: str, content: dict, key) -> str:
         if kind == "칩 빈칸":
             return ", ".join(c["chips"][k] for k in key)
         if kind == "짝 맞추기":
-            return " / ".join(f"{t} = {m}" for t, m in zip(c["terms"], c["meanings"]))
+            return " / ".join(f"{t} = {c['meanings'][k]}" for t, k in zip(c["terms"], key))
         if kind == "사례 분류":
             return " / ".join(f"{t} → {c['baskets'][k]}" for t, k in zip(c["cases"], key))
     except (KeyError, IndexError, TypeError):
