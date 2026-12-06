@@ -523,10 +523,12 @@ def test_explanation_at_most_two_sentences():
     ("주가수익비율은 주가를 이익으로 나눈 값이에요.", True),
     ("그건 자사주 매입이에요.", False),           # 해설 뒤에 붙으면 무엇을 가리키는지 모른다
     ("이 보기도 맞는 설명이에요.", False),
-    ("자사주 매입이에요. 주식 수는 그대로예요.", False),   # 두 문장
-    ("자사주 매입이에요.주식 수는 그대로예요.", False),   # 띄어쓰기 없는 두 문장 (#345 리뷰)
+    # 두 문장이어도 짧으면 쓴다 (#375: 2026-12-06 배포 복습 '종가' 가 이 검사로 3번 연속 탈락해 출제 실패)
+    ("열릴 때 처음 거래된 가격은 시가예요. 종가는 장이 끝날 때 마지막으로 거래된 가격이에요.", True),
+    ("자사주 매입이에요.주식 수는 그대로예요.", True),
+    ("시가예요. 종가와 시점이 반대예요.}", False),   # JSON 찌꺼기 (#375)
 ])
-def test_note_is_one_sentence_naming_the_option(note, ok):
+def test_note_names_the_option(note, ok):
     if ok:
         assert qz.to_quiz("용어 뜻", "주당순이익", CHOICE | {"wrong_1_why": note}).notes[1] == note
     else:
