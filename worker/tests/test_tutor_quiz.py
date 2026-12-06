@@ -12,6 +12,10 @@ CHOICE = {"question": "EPS 의 뜻은?", "correct": "주당순이익", "wrong_1"
           "explanation": "순이익을 주식 수로 나눈 값", "wrong_1_why": "주가를 이익으로 나눈 값이에요",
           "wrong_2_why": "회사의 순자산이에요"}   # 오답 보기마다 설명 (#344)
 OPTIONS = ["주당순이익", "주가수익비율", "자기자본"]
+MATCH_TERMS = ["주당순이익", "순이익", "유통 주식 수"]
+MATCH = {"explanation": "e", "pairs": [{"term": "주당순이익", "meaning": "이익을 주식 수로 나눈 값"},
+                                       {"term": "순이익", "meaning": "모든 비용과 세금을 뺀 이익"},
+                                       {"term": "유통 주식 수", "meaning": "시장에서 거래될 수 있는 주식의 수"}]}
 PAIR = {"question": "EPS 는?", "options": ["주당순이익", "주당순자산"], "answer_index": 1, "explanation": "e",
         "wrong_why": "주당순이익은 이익을 주식 수로 나눠요"}
 
@@ -89,11 +93,8 @@ def test_ox_chips_match_classify():
     assert qz.to_quiz("칩 빈칸", "자사주 소각", chips | {"answers": ["소각", "배당"]}).key == [1, 2]
     assert qz.to_quiz("칩 빈칸", "자사주 소각", chips | {"answers": ["자 사주", "소각 "]}).key == [0, 1]   # 띄어쓰기 무시
 
-    m = qz.to_quiz("짝 맞추기", "주당순이익", {"meanings": ["가", "나", "다"], "explanation": "e"},
-                   terms=["주당순이익", "순이익", "유통 주식 수"])
+    m = qz.to_quiz("짝 맞추기", "주당순이익", MATCH, terms=MATCH_TERMS)
     assert m.key == [0, 1, 2] and m.content["terms"][0] == "주당순이익"
-    with pytest.raises(qz.QuizError, match="용어 수"):
-        qz.to_quiz("짝 맞추기", "주당순이익", {"meanings": ["가"], "explanation": "e"}, terms=["a", "b", "c"])
 
     cls = {"baskets": ["해당", "해당 안 함"], "explanation": "e",
            "cases": [{"text": t, "basket": b, "why": f"{t} 이유"} for t, b in [("가", 0), ("나", 1), ("다", 0)]]}
@@ -531,3 +532,45 @@ def test_note_is_one_sentence_naming_the_option(note, ok):
     else:
         with pytest.raises(qz.QuizError, match="오답 설명"):
             qz.to_quiz("용어 뜻", "주당순이익", CHOICE | {"wrong_1_why": note})
+
+
+def test_match_pairs_by_name_not_order():
+    """짝 맞추기는 뜻을 용어 이름으로 맞춘다. 뜻이 다른 순서로 와도 용어 순서대로 놓는다."""
+    rev = MATCH | {"pairs": MATCH["pairs"][::-1]}
+    m = qz.to_quiz("짝 맞추기", "주당순이익", rev, terms=MATCH_TERMS)
+    assert m.content["meanings"] == [p["meaning"] for p in MATCH["pairs"]] and m.key == [0, 1, 2]
+    spaced = MATCH | {"pairs": [{"term": "유통주식수", "meaning": "시장에서 거래될 수 있는 주식의 수"}, *MATCH["pairs"][:2]]}
+    assert qz.to_quiz("짝 맞추기", "주당순이익", spaced, terms=MATCH_TERMS).content["meanings"][2].startswith("시장")   # 띄어쓰기 무시
+    bad = {
+        "terms 와 같아야": [MATCH["pairs"][0], MATCH["pairs"][1], {"term": "자기자본", "meaning": "x"}],
+        "두 번": [MATCH["pairs"][0], MATCH["pairs"][0], MATCH["pairs"][2]],
+        "같은 뜻": [MATCH["pairs"][0], {"term": "순이익", "meaning": "이익을 주식 수로 나눈 값"}, MATCH["pairs"][2]],
+        "용어 이름": [MATCH["pairs"][0], {"term": "순이익", "meaning": "순이익: 최종 이익"}, MATCH["pairs"][2]],
+    }
+    for why, pairs in bad.items():
+        with pytest.raises(qz.QuizError, match=why):
+            qz.to_quiz("짝 맞추기", "주당순이익", MATCH | {"pairs": pairs}, terms=MATCH_TERMS)
+
+
+def test_match_is_checked_every_pairing():
+    """짝 맞추기도 내용 검사: 용어마다 모든 뜻을 문장으로, 짝인 뜻만 참."""
+    assert "짝 맞추기" in qz.CHECK_KINDS
+    m = qz.to_quiz("짝 맞추기", "주당순이익", MATCH, terms=MATCH_TERMS)
+    cl = qz.claims(m)
+    assert len(cl) == 10 and cl[-1] == ("해설: e", True)
+    assert [ok for _, ok in cl[:9]] == [True, False, False, False, True, False, False, False, True]
+    assert cl[1] == ("'주당순이익'의 뜻: 모든 비용과 세금을 뺀 이익", False)
+
+
+def test_match_swapped_meanings_fail_check(monkeypatch):
+    """뜻 자리가 엇갈린 문제 (2026-12-06 배포 은행 id 247 같은 것): 검사기가 문장의 참·거짓대로 답하면 탈락한다."""
+    swapped = qz.Quiz("짝 맞추기", "주당순이익", {"terms": MATCH_TERMS, "meanings": [p["meaning"] for p in MATCH["pairs"]][::-1]},
+                      [0, 1, 2], "e")
+    truth = {f"'{t}'의 뜻: {p['meaning']}" for t, p in zip(MATCH_TERMS, MATCH["pairs"])}
+    _judge(monkeypatch, [qz.TRUE if t in truth else qz.FALSE for t, _ in qz.claims(swapped)[:9]] + [qz.TRUE])
+    assert qz.check(swapped, "")   # 정답 짝으로 둔 '주당순이익 → 유통 주식 수의 뜻' 이 거짓이라 탈락
+
+
+def test_match_problem_text_ignores_meaning_order():
+    a = {"terms": MATCH_TERMS, "meanings": ["가", "나", "다"]}
+    assert qz.problem_text("짝 맞추기", a) == qz.problem_text("짝 맞추기", a | {"meanings": ["다", "가", "나"]})
