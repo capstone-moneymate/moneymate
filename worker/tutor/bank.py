@@ -213,9 +213,11 @@ class BankQuizMaker:
     def __call__(self, s, concept: str, kind: str) -> qz.Quiz:
         return self.take(key_for(s, concept, kind), s.user, s.card_id, getattr(s, "hold", None))
 
-    def take(self, key: Key, user: str, card_id: int | None = None, hold: qz.Quiz | None = None) -> qz.Quiz:
+    def take(self, key: Key, user: str, card_id: int | None = None, hold: qz.Quiz | None = None,
+             make: bool = True) -> qz.Quiz | None:
         """이 열쇠로 그 사용자가 안 푼 문제를 꺼낸다. 없으면 새로 만들어 은행에 넣는다.
-        튜터 세션 없이도 쓴다: 복습 문제(learner/api.py)는 세션이 없어서 열쇠를 직접 만들어 넘긴다 (#354)."""
+        튜터 세션 없이도 쓴다: 복습 문제(learner/api.py)는 세션이 없어서 열쇠를 직접 만들어 넘긴다 (#354).
+        make=False 면 은행에 있는 것만 꺼내고, 없으면 만들지 않고 None (복습 대체 문제, #375)."""
         concept, kind = key.concept, key.kind
         with self.connect() as conn:
             rows = unseen(conn, user, key)
@@ -237,6 +239,8 @@ class BankQuizMaker:
             if len({_stem(kind, r[1]) for r in rows}) == 1:
                 self.refill(key, card_id)
             return q
+        if not make:
+            return None
         # 안 푼 문제가 없다: 지금처럼 새로 만든다 (사용자가 기다린다). 만든 문제는 은행에 넣어 다른 사용자가 쓰게 한다.
         # 그 사용자가 푼 문제와 은행 문제를 avoid 로 알려 같은 문제를 다시 만들지 않게 한다 (#316)
         avoid = self._avoid(key, user)

@@ -80,8 +80,10 @@ def _quiz(label, kind="용어 뜻"):
 
 def test_prepare_gives_material_for_a_due_concept(conn):
     user, label, node = _due_concept(conn)
-    assert review.prepare(conn, user, node, T0) == {"concept": label, "desc": "테스트용 설명", "kind": "용어 뜻",
-                                                    "pair": None}
+    assert review.prepare(conn, user, node, T0) == {
+        "concept": label, "desc": "테스트용 설명", "kind": "용어 뜻", "pair": None,
+        "others": [{"kind": "틀린 설명", "desc": "테스트용 설명", "pair": None},     # 못 만들면 대신 낼 종류, 돌아가는 순서대로
+                   {"kind": "O/X", "desc": "테스트용 설명", "pair": None}]}
 
 
 def test_prepare_rejects_concept_not_in_todays_list(conn):
@@ -208,6 +210,18 @@ def test_pair_quiz_comes_second_and_rotates_through_neighbours(conn):
                     ("용어 뜻", None)]                                          # 이웃이 있어도 첫 문제는 뜻
     assert plan["kind"] == "헷갈리는 쌍" and plan["pair"] == [label, low]      # 유사도 높은 이웃 다음은 그다음 이웃
     assert plan["desc"] == f"{label}: 테스트용 설명\n{low}: 낮은 이웃 설명"
+    assert [(o["kind"], o["pair"]) for o in plan["others"]] == [("틀린 설명", None), ("O/X", None), ("용어 뜻", None)]
+
+
+def test_other_kinds_include_the_pair_with_the_next_neighbour(conn):
+    """대체 종류에도 헷갈리는 쌍이 들어간다. 이웃은 그 쌍을 이번에 냈을 때와 같은 이웃 (#375)."""
+    user, label, node = _due_concept(conn)
+    other = _neighbour(conn, node, 0.8, desc="이웃 설명")
+    plan = review.prepare(conn, user, node, T0)
+    assert plan["kind"] == "용어 뜻"
+    assert [o["kind"] for o in plan["others"]] == ["헷갈리는 쌍", "틀린 설명", "O/X"]
+    assert plan["others"][0] == {"kind": "헷갈리는 쌍", "desc": f"{label}: 테스트용 설명\n{other}: 이웃 설명",
+                                 "pair": [label, other]}
 
 
 def test_pair_quiz_is_saved_shuffled_and_graded(conn):

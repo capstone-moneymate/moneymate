@@ -200,6 +200,46 @@ def test_review_quiz_generation_failure_is_503(client, review_calls, monkeypatch
     assert r.status_code == 503 and "saved" not in review_calls
 
 
+PLAN_WITH_OTHERS = {"concept": "매출액", "desc": "두 설명", "kind": "헷갈리는 쌍", "pair": ["매출액", "영업이익"],
+                    "others": [{"kind": "틀린 설명", "desc": "설명", "pair": None},
+                               {"kind": "O/X", "desc": "설명", "pair": None}]}
+
+
+def test_review_quiz_falls_back_to_another_banked_kind(client, review_calls, monkeypatch):
+    """이번 종류를 못 만들면 같은 개념의 다른 종류를 은행에서 꺼내 낸다. 새로 만들지는 않는다 (#375)."""
+    tried = []
+
+    def broken(kind, concept, desc, pair=None, user=None):
+        raise RuntimeError("같은 문제가 이미 있어요")
+
+    def banked(kind, concept, desc, pair=None, user=None):
+        tried.append((kind, concept, desc, pair, user))
+        return None if kind == "틀린 설명" else "은행의 O/X"
+
+    monkeypatch.setattr(api.review, "prepare", lambda conn, user, node: PLAN_WITH_OTHERS)
+    monkeypatch.setattr(api, "make_quiz", broken)
+    monkeypatch.setattr(api, "banked_quiz", banked)
+    r = client.post("/learner/review/quiz", json={"user_id": USER, "node_id": 3})
+    assert r.status_code == 200 and review_calls["saved"] == (USER, 3, "은행의 O/X")
+    assert tried == [("틀린 설명", "매출액", "설명", None, USER), ("O/X", "매출액", "설명", None, USER)]
+
+
+def test_review_quiz_is_503_when_no_other_kind_is_banked(client, review_calls, monkeypatch):
+    def broken(kind, concept, desc, pair=None, user=None):
+        raise RuntimeError("검사 탈락")
+
+    def banked(kind, concept, desc, pair=None, user=None):
+        if kind == "틀린 설명":
+            raise RuntimeError("DB 오류")      # 꺼내다 실패해도 다음 종류를 본다
+        return None
+
+    monkeypatch.setattr(api.review, "prepare", lambda conn, user, node: PLAN_WITH_OTHERS)
+    monkeypatch.setattr(api, "make_quiz", broken)
+    monkeypatch.setattr(api, "banked_quiz", banked)
+    r = client.post("/learner/review/quiz", json={"user_id": USER, "node_id": 3})
+    assert r.status_code == 503 and "saved" not in review_calls
+
+
 def test_review_answer_passes_values_and_maps_errors(client, monkeypatch):
     seen = {}
 
@@ -235,13 +275,15 @@ def test_make_quiz_takes_from_the_bank_with_the_review_key(monkeypatch):
         def __init__(self, connect):
             pass
 
-        def take(self, key, user):
-            taken.append((key, user))
+        def take(self, key, user, make=True):
+            taken.append((key, user, make))
             return "은행 문제"
 
     monkeypatch.setattr(bank, "BankQuizMaker", Maker)
     monkeypatch.setattr(api, "_BANK", None)
     assert api.make_quiz("용어 뜻", "EPS", "주당순이익", None, user=USER) == "은행 문제"
     assert api.make_quiz("헷갈리는 쌍", "영업이익", "두 설명", ["영업이익", "당기순이익"], user=USER) == "은행 문제"
-    assert taken == [(bank.Key("EPS", "용어 뜻", "주당순이익"), USER),
-                     (bank.Key("영업이익", "헷갈리는 쌍", "두 설명", ("영업이익", "당기순이익")), USER)]
+    assert api.banked_quiz("O/X", "EPS", "주당순이익", None, user=USER) == "은행 문제"
+    assert taken == [(bank.Key("EPS", "용어 뜻", "주당순이익"), USER, True),
+                     (bank.Key("영업이익", "헷갈리는 쌍", "두 설명", ("영업이익", "당기순이익")), USER, True),
+                     (bank.Key("EPS", "O/X", "주당순이익"), USER, False)]   # 대체 문제는 은행에서만 (#375)
