@@ -495,11 +495,14 @@ def test_take_without_make_only_uses_the_bank(conn, monkeypatch):
     w = World(conn)
     gen = FakeGenerate(monkeypatch)
     key = review_key(w)
-    maker = maker_of(w, spawn=lambda fn: None)
+    spawned = []
+    maker = maker_of(w, spawn=spawned.append)
     assert maker.take(key, w.user, make=False) is None
     a = w.put(key, "하나")
-    assert maker.take(key, w.user, make=False).extra["bank_id"] == a
-    assert gen.calls == []
+    assert maker.take(key, w.user, make=False).extra["bank_id"] == a   # 마지막 안 푼 문제여도
+    assert gen.calls == [] and spawned == []                            # 뒤에서 채우기도 하지 않는다 (#376 리뷰)
+    maker.take(key, w.user)
+    assert len(spawned) == 1                                            # 기본(make=True)은 그대로 채운다
 
 
 def test_review_skips_what_the_user_already_solved_in_review(conn, monkeypatch):
