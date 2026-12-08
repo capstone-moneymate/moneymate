@@ -136,48 +136,36 @@ QUIZ_OUT = {"quiz_id": 9, "node_id": 3, "concept": "EPS", "kind": "용어 뜻",
 
 @pytest.fixture
 def review_calls(monkeypatch):
-    seen = {"made": []}
+    seen = {"picked": []}
 
-    def make_quiz(kind, concept, desc, pair=None, user=None):
-        seen["made"].append((kind, concept, desc, pair))
-        seen["user"] = user
-        return "만든 문제"
+    def pick_quiz(plan, user):
+        seen["picked"].append((plan, user))
+        return "고른 문제"
 
     def save(conn, user_id, node_id, quiz):
         seen["saved"] = (user_id, node_id, quiz)
         return QUIZ_OUT
 
     monkeypatch.setattr(api, "_conn", FakeConn)
-    monkeypatch.setattr(api, "make_quiz", make_quiz)
+    monkeypatch.setattr(api, "pick_quiz", pick_quiz)
     monkeypatch.setattr(api.review, "save", save)
     return seen
 
 
-def test_review_quiz_makes_and_saves_new_quiz(client, review_calls, monkeypatch):
-    monkeypatch.setattr(api.review, "prepare",
-                        lambda conn, user, node: {"concept": "EPS", "desc": "주당순이익", "kind": "용어 뜻"})
-    r = client.post("/learner/review/quiz", json={"user_id": USER, "node_id": 3})
-    assert r.status_code == 200
-    assert r.json() == QUIZ_OUT                       # 정답·해설은 응답에 없다
-    assert review_calls["made"] == [("용어 뜻", "EPS", "주당순이익", None)]
-    assert review_calls["saved"] == (USER, 3, "만든 문제")
-    assert review_calls["user"] == USER               # 그 사용자가 안 푼 은행 문제를 꺼내려고 사용자를 넘긴다 (#354)
-
-
-def test_review_quiz_passes_the_confusable_pair_to_the_generator(client, review_calls, monkeypatch):
-    plan = {"concept": "영업이익", "desc": "영업이익: 본업 이익\n당기순이익: 최종 이익", "kind": "헷갈리는 쌍",
-            "pair": ["영업이익", "당기순이익"]}
+def test_review_quiz_picks_and_saves(client, review_calls, monkeypatch):
+    plan = {"concept": "EPS", "desc": "주당순이익", "kind": "용어 뜻", "pair": None, "others": []}
     monkeypatch.setattr(api.review, "prepare", lambda conn, user, node: plan)
     r = client.post("/learner/review/quiz", json={"user_id": USER, "node_id": 3})
     assert r.status_code == 200
-    assert review_calls["made"] == [("헷갈리는 쌍", "영업이익", plan["desc"], ["영업이익", "당기순이익"])]
+    assert r.json() == QUIZ_OUT                       # 정답·해설은 응답에 없다
+    assert review_calls["picked"] == [(plan, USER)] and review_calls["saved"] == (USER, 3, "고른 문제")
 
 
-def test_review_quiz_reuses_pending_without_calling_llm(client, review_calls, monkeypatch):
+def test_review_quiz_reuses_pending_without_picking(client, review_calls, monkeypatch):
     monkeypatch.setattr(api.review, "prepare", lambda conn, user, node: {"pending": QUIZ_OUT})
     r = client.post("/learner/review/quiz", json={"user_id": USER, "node_id": 3})
     assert r.status_code == 200 and r.json()["quiz_id"] == 9
-    assert review_calls["made"] == [] and "saved" not in review_calls
+    assert review_calls["picked"] == [] and "saved" not in review_calls
 
 
 def test_review_quiz_not_due_is_409(client, review_calls, monkeypatch):
@@ -186,58 +174,68 @@ def test_review_quiz_not_due_is_409(client, review_calls, monkeypatch):
 
     monkeypatch.setattr(api.review, "prepare", not_due)
     r = client.post("/learner/review/quiz", json={"user_id": USER, "node_id": 3})
-    assert r.status_code == 409 and review_calls["made"] == []
+    assert r.status_code == 409 and review_calls["picked"] == []
 
 
 def test_review_quiz_generation_failure_is_503(client, review_calls, monkeypatch):
-    def broken(kind, concept, desc, pair=None, user=None):
+    def broken(plan, user):
         raise RuntimeError("월 한도")
 
-    monkeypatch.setattr(api.review, "prepare",
-                        lambda conn, user, node: {"concept": "EPS", "desc": "", "kind": "O/X"})
-    monkeypatch.setattr(api, "make_quiz", broken)
+    monkeypatch.setattr(api.review, "prepare", lambda conn, user, node: {"concept": "EPS", "desc": "", "kind": "O/X"})
+    monkeypatch.setattr(api, "pick_quiz", broken)
     r = client.post("/learner/review/quiz", json={"user_id": USER, "node_id": 3})
     assert r.status_code == 503 and "saved" not in review_calls
 
 
-PLAN_WITH_OTHERS = {"concept": "매출액", "desc": "두 설명", "kind": "헷갈리는 쌍", "pair": ["매출액", "영업이익"],
-                    "others": [{"kind": "틀린 설명", "desc": "설명", "pair": None},
-                               {"kind": "O/X", "desc": "설명", "pair": None}]}
+# 문제 고르기 (pick_quiz): 은행에 있는 것 먼저, 하나도 없을 때만 그 자리에서 만든다 (#385)
+
+PLAN = {"concept": "매출액", "desc": "두 설명", "kind": "헷갈리는 쌍", "pair": ["매출액", "영업이익"],
+        "others": [{"kind": "틀린 설명", "desc": "설명", "pair": None}, {"kind": "O/X", "desc": "설명", "pair": None}]}
 
 
-def test_review_quiz_falls_back_to_another_banked_kind(client, review_calls, monkeypatch):
-    """이번 종류를 못 만들면 같은 개념의 다른 종류를 은행에서 꺼내 낸다. 새로 만들지는 않는다 (#375)."""
-    tried = []
+class FakeMaker:
+    """은행 흉내. banked: 종류 → 문제 (오류면 던진다). log 에 한 일을 순서대로 남긴다."""
 
-    def broken(kind, concept, desc, pair=None, user=None):
-        raise RuntimeError("같은 문제가 이미 있어요")
+    def __init__(self, banked):
+        self.banked, self.log = banked, []
 
-    def banked(kind, concept, desc, pair=None, user=None):
-        tried.append((kind, concept, desc, pair, user))
-        return None if kind == "틀린 설명" else "은행의 O/X"
+    def take(self, key, user, make=True, refill=None):
+        assert user == USER
+        self.log.append(("만들기" if make else "은행", key.kind, refill))
+        if make:
+            return "새 문제"
+        got = self.banked.get(key.kind)
+        if isinstance(got, Exception):
+            raise got
+        return got
 
-    monkeypatch.setattr(api.review, "prepare", lambda conn, user, node: PLAN_WITH_OTHERS)
-    monkeypatch.setattr(api, "make_quiz", broken)
-    monkeypatch.setattr(api, "banked_quiz", banked)
-    r = client.post("/learner/review/quiz", json={"user_id": USER, "node_id": 3})
-    assert r.status_code == 200 and review_calls["saved"] == (USER, 3, "은행의 O/X")
-    assert tried == [("틀린 설명", "매출액", "설명", None, USER), ("O/X", "매출액", "설명", None, USER)]
+    def refill(self, key):
+        self.log.append(("뒤에서", key.kind, key.desc, key.pair))
 
 
-def test_review_quiz_is_503_when_no_other_kind_is_banked(client, review_calls, monkeypatch):
-    def broken(kind, concept, desc, pair=None, user=None):
-        raise RuntimeError("검사 탈락")
+def pick(monkeypatch, banked):
+    from tutor import bank
 
-    def banked(kind, concept, desc, pair=None, user=None):
-        if kind == "틀린 설명":
-            raise RuntimeError("DB 오류")      # 꺼내다 실패해도 다음 종류를 본다
-        return None
+    maker = FakeMaker(banked)
+    monkeypatch.setattr(api, "_bank", lambda: (maker, bank))
+    return api.pick_quiz(PLAN, USER), maker.log
 
-    monkeypatch.setattr(api.review, "prepare", lambda conn, user, node: PLAN_WITH_OTHERS)
-    monkeypatch.setattr(api, "make_quiz", broken)
-    monkeypatch.setattr(api, "banked_quiz", banked)
-    r = client.post("/learner/review/quiz", json={"user_id": USER, "node_id": 3})
-    assert r.status_code == 503 and "saved" not in review_calls
+
+def test_pick_quiz_uses_the_planned_kind_when_banked(monkeypatch):
+    # refill=True: 마지막 안 푼 문제를 꺼냈으면 다음 것을 뒤에서 만들어 둔다
+    assert pick(monkeypatch, {"헷갈리는 쌍": "은행의 쌍", "O/X": "은행의 O/X"}) == ("은행의 쌍", [("은행", "헷갈리는 쌍", True)])
+
+
+def test_pick_quiz_gives_another_banked_kind_and_makes_the_missing_one_behind(monkeypatch):
+    quiz, log = pick(monkeypatch, {"틀린 설명": RuntimeError("DB 오류"), "O/X": "은행의 O/X"})   # 꺼내다 실패해도 다음 종류를 본다
+    assert quiz == "은행의 O/X"
+    assert log == [("은행", "헷갈리는 쌍", True), ("은행", "틀린 설명", False), ("은행", "O/X", False),
+                   ("뒤에서", "헷갈리는 쌍", "두 설명", ("매출액", "영업이익"))]
+
+
+def test_pick_quiz_makes_one_now_only_when_nothing_is_banked(monkeypatch):
+    quiz, log = pick(monkeypatch, {})
+    assert quiz == "새 문제" and log[-1] == ("만들기", "헷갈리는 쌍", None) and "뒤에서" not in [x[0] for x in log]
 
 
 def test_review_answer_passes_values_and_maps_errors(client, monkeypatch):
@@ -263,27 +261,3 @@ def test_review_answer_passes_values_and_maps_errors(client, monkeypatch):
     assert client.post("/learner/review/answer", json=body | {"quiz_id": 404}).status_code == 404
     assert client.post("/learner/review/answer", json=body | {"quiz_id": 409}).status_code == 409
     assert client.post("/learner/review/answer", json=body | {"confidence": 3}).status_code == 422
-
-
-def test_make_quiz_takes_from_the_bank_with_the_review_key(monkeypatch):
-    """복습 문제는 문제 은행에서 꺼낸다 (#354): 열쇠는 (개념, 종류, 설명, 쌍), 사용자를 함께 넘긴다."""
-    from tutor import bank
-
-    taken = []
-
-    class Maker:
-        def __init__(self, connect):
-            pass
-
-        def take(self, key, user, make=True):
-            taken.append((key, user, make))
-            return "은행 문제"
-
-    monkeypatch.setattr(bank, "BankQuizMaker", Maker)
-    monkeypatch.setattr(api, "_BANK", None)
-    assert api.make_quiz("용어 뜻", "EPS", "주당순이익", None, user=USER) == "은행 문제"
-    assert api.make_quiz("헷갈리는 쌍", "영업이익", "두 설명", ["영업이익", "당기순이익"], user=USER) == "은행 문제"
-    assert api.banked_quiz("O/X", "EPS", "주당순이익", None, user=USER) == "은행 문제"
-    assert taken == [(bank.Key("EPS", "용어 뜻", "주당순이익"), USER, True),
-                     (bank.Key("영업이익", "헷갈리는 쌍", "두 설명", ("영업이익", "당기순이익")), USER, True),
-                     (bank.Key("EPS", "O/X", "주당순이익"), USER, False)]   # 대체 문제는 은행에서만 (#375)

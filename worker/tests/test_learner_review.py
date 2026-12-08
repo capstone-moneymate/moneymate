@@ -19,13 +19,38 @@ CHOICE = {"question": "EPS 의 뜻은?", "correct": "주당순이익", "wrong_1"
 OPTIONS = ["주당순이익", "주가수익비율", "자기자본"]
 
 
-def test_kind_rotates_by_issued_count():
-    assert [review.pick_kind(n) for n in range(5)] == ["용어 뜻", "틀린 설명", "O/X", "용어 뜻", "틀린 설명"]
+M, P, W, OX = "용어 뜻", "헷갈리는 쌍", "틀린 설명", "O/X"
 
 
-def test_kind_rotation_includes_pair_only_with_a_neighbour():
-    assert [review.pick_kind(n, True) for n in range(5)] == ["용어 뜻", "헷갈리는 쌍", "틀린 설명", "O/X", "용어 뜻"]
-    assert "헷갈리는 쌍" not in [review.pick_kind(n, False) for n in range(12)]
+@pytest.mark.parametrize("p, sure_wrong, pair, alone", [
+    (0.34, False, M, M),      # 모를 가능성이 더 크다 → 뜻부터
+    (0.5, False, P, W),       # 경계는 위 칸
+    (0.83, False, P, W),      # 알 것 같다 → 비슷한 개념과 구분. 이웃이 없으면 틀린 설명
+    (0.95, False, W, W),      # 안다
+    (0.34, True, P, W),       # 확실해요라고 했는데 틀렸다 → 알 확률보다 먼저 본다
+    (0.97, True, P, W),
+])
+def test_kind_follows_the_learner_state(p, sure_wrong, pair, alone):
+    assert review.order_kinds(p, sure_wrong, {}, True)[0] == pair
+    assert review.order_kinds(p, sure_wrong, {}, False)[0] == alone
+
+
+def test_same_kind_as_last_time_becomes_the_oldest_one():
+    # 지난번도 용어 뜻: 가장 오래 안 낸 종류로. 낸 적 없는 종류가 먼저이고, 둘 다 없으면 뜻 → 쌍 → 틀린 설명 순서
+    assert review.order_kinds(0.3, False, {M: 5}, True) == [P, W, M, OX]
+    assert review.order_kinds(0.3, False, {M: 5, P: 3}, True)[0] == W
+    assert review.order_kinds(0.3, False, {M: 5, P: 3, W: 4}, True)[0] == P
+    assert review.order_kinds(0.3, False, {M: 5}, False) == [W, M, OX]
+    # 지난번이 다른 종류(대신 낸 O/X 포함)면 상태대로
+    assert review.order_kinds(0.3, False, {M: 5, OX: 6}, True)[0] == M
+
+
+def test_ox_is_always_the_last_choice():
+    for p in (0.1, 0.6, 0.99):
+        for last in ({}, {M: 1}, {M: 1, P: 2, W: 3}, {OX: 9}):
+            for near in (True, False):
+                kinds = review.order_kinds(p, False, last, near)
+                assert kinds[-1] == OX and len(set(kinds)) == len(kinds) == (4 if near else 3)
 
 
 def test_pair_desc_names_both_concepts():
@@ -81,8 +106,8 @@ def _quiz(label, kind="용어 뜻"):
 def test_prepare_gives_material_for_a_due_concept(conn):
     user, label, node = _due_concept(conn)
     assert review.prepare(conn, user, node, T0) == {
-        "concept": label, "desc": "테스트용 설명", "kind": "용어 뜻", "pair": None,
-        "others": [{"kind": "틀린 설명", "desc": "테스트용 설명", "pair": None},     # 못 만들면 대신 낼 종류, 돌아가는 순서대로
+        "concept": label, "desc": "테스트용 설명", "kind": "틀린 설명", "pair": None,   # 한 번 맞혀 알 확률 0.5~0.95, 이웃 없음
+        "others": [{"kind": "용어 뜻", "desc": "테스트용 설명", "pair": None},       # 은행에 없으면 대신 낼 종류
                    {"kind": "O/X", "desc": "테스트용 설명", "pair": None}]}
 
 
@@ -104,6 +129,10 @@ def test_description_falls_back_to_concept_step_term(conn):
                  (card, '{"terms": [{"term": "%s 별칭", "desc": "카드에서 풀이한 뜻"}]}' % label))
     state.update(conn, user, label, True, 0.25, now=T0 - timedelta(days=10))
     assert review.prepare(conn, user, node, T0)["desc"] == "카드에서 풀이한 뜻"   # 별칭으로도 찾는다
+    # 새 카드가 다르게 풀이해도 글이 바뀌지 않는다 (바뀌면 은행 문제를 못 쓴다, #385)
+    conn.execute("INSERT INTO steps (card_id, step_no, kind, content) VALUES (%s, 2, 'concept', %s::jsonb)",
+                 (card, '{"terms": [{"term": "%s", "desc": "새 카드의 풀이"}]}' % label))
+    assert review.prepare(conn, user, node, T0)["desc"] == "카드에서 풀이한 뜻"
 
 
 def test_save_keeps_key_on_server_and_reuses_unanswered_quiz(conn):
@@ -191,37 +220,33 @@ def test_neighbours_are_ordered_by_similarity_and_one_way(conn):
     assert review.neighbours(conn, other_id) == []
 
 
-def test_pair_quiz_comes_second_and_rotates_through_neighbours(conn):
+def test_kinds_do_not_repeat_and_pair_rotates_through_neighbours(conn):
     user, label, node = _due_concept(conn)
     low = _neighbour(conn, node, 0.71, desc="낮은 이웃 설명")
     high = _neighbour(conn, node, 0.86, desc="높은 이웃 설명")
 
     seen, now = [], T0
-    for _ in range(5):                                                         # 뜻, 쌍, 틀린 설명, O/X, 뜻 을 차례로 낸다
+    for _ in range(4):
+        conn.execute("""UPDATE user_concept_state SET due_at = %s, p_know = 0.7
+                         WHERE user_id = %s::uuid AND node_id = %s""", (now - timedelta(hours=1), user, node))
         plan = review.prepare(conn, user, node, now)
         seen.append((plan["kind"], plan["pair"]))
         _issue(conn, user, label, node, plan["kind"], now)
-        now += timedelta(days=1)                                               # 다음 날, 복습일이 된 것으로 둔다
-        conn.execute("UPDATE user_concept_state SET due_at = %s WHERE user_id = %s::uuid AND node_id = %s",
-                     (now - timedelta(hours=1), user, node))
-    plan = review.prepare(conn, user, node, now)                               # 여섯 번째 = 두 번째 쌍 문제
+        now += timedelta(days=1)
 
-    assert seen == [("용어 뜻", None), ("헷갈리는 쌍", [label, high]), ("틀린 설명", None), ("O/X", None),
-                    ("용어 뜻", None)]                                          # 이웃이 있어도 첫 문제는 뜻
-    assert plan["kind"] == "헷갈리는 쌍" and plan["pair"] == [label, low]      # 유사도 높은 이웃 다음은 그다음 이웃
-    assert plan["desc"] == f"{label}: 테스트용 설명\n{low}: 낮은 이웃 설명"
-    assert [(o["kind"], o["pair"]) for o in plan["others"]] == [("틀린 설명", None), ("O/X", None), ("용어 뜻", None)]
+    # 알 확률 0.7 은 쌍. 지난번도 쌍이면 가장 오래 안 낸 종류. 두 번째 쌍은 유사도가 그다음인 이웃
+    assert seen == [(P, [label, high]), (M, None), (P, [label, low]), (W, None)]
 
 
 def test_other_kinds_include_the_pair_with_the_next_neighbour(conn):
-    """대체 종류에도 헷갈리는 쌍이 들어간다. 이웃은 그 쌍을 이번에 냈을 때와 같은 이웃 (#375)."""
+    """대신 낼 종류에도 헷갈리는 쌍이 들어간다. 이웃은 그 쌍을 이번에 냈을 때와 같은 이웃 (#375)."""
     user, label, node = _due_concept(conn)
     other = _neighbour(conn, node, 0.8, desc="이웃 설명")
+    conn.execute("UPDATE user_concept_state SET p_know = 0.3 WHERE user_id = %s::uuid AND node_id = %s", (user, node))
     plan = review.prepare(conn, user, node, T0)
-    assert plan["kind"] == "용어 뜻"
-    assert [o["kind"] for o in plan["others"]] == ["헷갈리는 쌍", "틀린 설명", "O/X"]
-    assert plan["others"][0] == {"kind": "헷갈리는 쌍", "desc": f"{label}: 테스트용 설명\n{other}: 이웃 설명",
-                                 "pair": [label, other]}
+    assert plan["kind"] == M
+    assert [o["kind"] for o in plan["others"]] == [P, W, OX]
+    assert plan["others"][0] == {"kind": P, "desc": f"{label}: 테스트용 설명\n{other}: 이웃 설명", "pair": [label, other]}
 
 
 def test_pair_quiz_is_saved_shuffled_and_graded(conn):

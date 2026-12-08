@@ -28,6 +28,7 @@ from concepts.prereq_check import KNOW_P, break_cycles, ready_concepts
 from generate.llm_client import OPUS, create
 from tutor import quiz as qz
 from tutor.mastery import Mastery
+from tutor.material import concept_desc, pair_desc
 from validate.validators import find_banned
 
 MODEL = OPUS
@@ -73,16 +74,17 @@ class ConceptMap:
     @classmethod
     def from_db(cls, conn) -> "ConceptMap":
         """009·012 표에서 (concepts.load_map 이 넣은 지도). 헷갈리는 이웃은 사람이 keep 한 것만 들어 있다 (#228).
+        설명은 복습과 같은 함수로 만든다 (tutor/material.py, #385).
         노드 순서는 id 순 (넣은 순서). 사람2의 update_causal 이 만든 탭 1 개념 노드도 함께 온다 (선수 관계는 없다)."""
-        nodes = conn.execute("SELECT id, label, COALESCE(description, '') FROM concept_nodes ORDER BY id").fetchall()
-        label = {i: lb for i, lb, _ in nodes}
+        nodes = conn.execute("SELECT id, label, description, aliases FROM concept_nodes ORDER BY id").fetchall()
+        label = {i: lb for i, lb, *_ in nodes}
         edges = [(label[a], label[b], v) for a, b, v in conn.execute(
             "SELECT pre_id, post_id, votes FROM concept_prereq ORDER BY pre_id, post_id").fetchall()]
         near: dict[str, list[str]] = {}
         for a, b in conn.execute(
                 "SELECT node_id, other_id FROM concept_confusable ORDER BY node_id, sim DESC NULLS LAST, other_id").fetchall():
             near.setdefault(label[a], []).append(label[b])
-        return cls([lb for _, lb, _ in nodes], {lb: d for _, lb, d in nodes}, edges, near)
+        return cls(list(label.values()), {lb: concept_desc(conn, lb, d, aliases) for _, lb, d, aliases in nodes}, edges, near)
 
     def ancestors(self, targets: list[str]) -> list[str]:
         """목표 개념과, 목표를 배우려면 먼저 알아야 하는 개념 전부 (labels 순서)."""
@@ -334,6 +336,7 @@ def quiz_spec(s: Session, concept: str, kind: str) -> tuple[str, list[str] | Non
         if not near:
             raise qz.QuizError(f"{concept} 은 헷갈리기 쉬운 이웃이 없어요. 다른 종류를 고르세요")
         pair = [concept, near[0]]
+        desc = pair_desc(concept, desc, near[0], s.cmap.desc.get(near[0], ""))   # 복습과 같은 글 (#385)
     if kind == "짝 맞추기":
         others = [c for c in s.cmap.ancestors(s.targets) if c != concept][:2]
         if len(others) < 2:

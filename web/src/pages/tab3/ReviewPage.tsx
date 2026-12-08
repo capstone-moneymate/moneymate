@@ -49,6 +49,8 @@ const ReviewSession = ({ items: initial }: { items: ReviewItem[] }) => {
   const [done, setDone] = useState<Done[]>([])
   const navigate = useNavigate()
   const current = items[done.length]
+  // 지금 문제를 푸는 동안 다음 개념 문제를 미리 받아 둔다 (#385)
+  useReviewQuiz(items[done.length + 1]?.nodeId)
 
   if (!current) return <ReviewSummary done={done} />
 

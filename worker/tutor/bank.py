@@ -23,7 +23,7 @@
 
 명령 (worker 폴더에서)
     python -m tutor.bank fill --dry-run          # 만들 개수와 예상 비용만 본다 (LLM 을 부르지 않는다)
-    python -m tutor.bank fill --per 3 --max 60   # 열쇠마다 3개가 되게, 이번 실행에 60개까지 만든다 (비용 발생)
+    python -m tutor.bank fill --per 3 --max 60   # 카드 전부 + 복습 개념. 열쇠마다 3개가 되게, 이번 실행에 60개까지 만든다 (비용 발생)
     python -m tutor.bank fill --cards 50,51      # 이 카드들의 개념만
     python -m tutor.bank fill --cards 50,51 --ignore-reserve   # 이번만 여유분을 넘겨서 (월 한도는 지킨다)
     python -m tutor.bank list --unreviewed       # 은행 문제 목록 (id, 개념, 종류, 문제 첫 줄, 정답)
@@ -214,10 +214,11 @@ class BankQuizMaker:
         return self.take(key_for(s, concept, kind), s.user, s.card_id, getattr(s, "hold", None))
 
     def take(self, key: Key, user: str, card_id: int | None = None, hold: qz.Quiz | None = None,
-             make: bool = True) -> qz.Quiz | None:
+             make: bool = True, refill: bool | None = None) -> qz.Quiz | None:
         """이 열쇠로 그 사용자가 안 푼 문제를 꺼낸다. 없으면 새로 만들어 은행에 넣는다.
         튜터 세션 없이도 쓴다: 복습 문제(learner/api.py)는 세션이 없어서 열쇠를 직접 만들어 넘긴다 (#354).
-        make=False 면 은행에 있는 것만 꺼내고, 없으면 만들지 않고 None (복습 대체 문제, #375)."""
+        make=False 면 은행에 있는 것만 꺼내고, 없으면 만들지 않고 None (복습, #375·#385).
+        refill: 마지막 안 푼 문제를 꺼냈을 때 뒤에서 하나 더 만들지. 비우면 make 와 같다."""
         concept, kind = key.concept, key.kind
         with self.connect() as conn:
             rows = unseen(conn, user, key)
@@ -236,8 +237,8 @@ class BankQuizMaker:
             q = qz.shuffle(qz.fit_cases(q, self.rng), self.rng)   # 예전 사례 4개 문제는 3개로 (#323)
             q.extra["bank_id"] = bank_id
             # 마지막 안 푼 문제를 꺼냈다 (문제 글이 같은 것은 하나로 센다): 다음 것을 뒤에서 만들어 둔다.
-            # make=False(복습 대체 문제)는 뒤에서도 만들지 않는다 (#376 리뷰)
-            if make and len({_stem(kind, r[1]) for r in rows}) == 1:
+            # 복습에서 대신 낸 종류는 뒤에서도 만들지 않는다 (#376 리뷰)
+            if (make if refill is None else refill) and len({_stem(kind, r[1]) for r in rows}) == 1:
                 self.refill(key, card_id)
             return q
         if not make:
@@ -329,6 +330,28 @@ def plan(conn, card_ids: list[int], per: int = DEFAULT_PER) -> list[tuple[Key, i
     return out
 
 
+def plan_review(conn, per: int = DEFAULT_PER) -> list[tuple[Key, int]]:
+    """복습에서 낼 것 (#385): 누군가 복습할 개념(복습 일정이 있는 노드) × 복습 종류, 헷갈리는 쌍은 이웃마다.
+    카드 기준(plan)에는 카드에 없는 개념과 두 번째 이웃부터가 빠져 있어, 복습하는 사람이 기다렸다."""
+    from learner import review
+
+    out: list[tuple[Key, int]] = []
+    for node_id, label, description, aliases in conn.execute(
+            """SELECT id, label, description, aliases FROM concept_nodes
+                WHERE id IN (SELECT node_id FROM user_concept_state WHERE stability IS NOT NULL) ORDER BY id""").fetchall():
+        desc = review.concept_desc(conn, label, description, aliases)
+        keys = [Key(label, kind, desc) for kind in (*review.KINDS, review.OX)]
+        keys += [Key(label, review.PAIR, review.pair_desc(label, desc, other, other_desc), (label, other))
+                 for other, other_desc in review.neighbours(conn, node_id)]
+        out += [(key, per - n) for key in keys if (n := usable(conn, key)) < per]
+    return out
+
+
+def plan_all(conn, card_ids: list[int], per: int = DEFAULT_PER) -> list[tuple[Key, int]]:
+    """카드에서 낼 것 다음에 복습에서 낼 것. 겹치는 열쇠는 한 번만."""
+    return list(dict(plan(conn, card_ids, per) + plan_review(conn, per)).items())
+
+
 def cost_per_quiz(conn, kind: str) -> float:
     """문제 하나의 예상 비용 (USD). llm_cost_log 의 tutor_quiz 호출 평균으로 어림하고, 기록이 없으면 COST_GUESS."""
     def avg(check: bool) -> float | None:
@@ -396,9 +419,9 @@ def fill(connect, todo: list[tuple[Key, int]], limit: int = DEFAULT_MAX, allowed
 
 def fill_cards(connect, card_ids: list[int] | None = None, per: int = DEFAULT_PER, limit: int = DEFAULT_MAX,
                allowed=fill_allowed, log_fn=print) -> str:
-    """카드들의 은행을 채우고 한 줄 결과를 돌려준다 (run_daily 가 쓴다). card_ids 를 비우면 개념 단계가 있는 카드 전부."""
+    """카드들과 복습 개념의 은행을 채우고 한 줄 결과를 돌려준다 (run_daily 가 쓴다). card_ids 를 비우면 개념 단계가 있는 카드 전부."""
     with connect() as conn:
-        todo = plan(conn, card_ids if card_ids is not None else all_card_ids(conn), per)
+        todo = plan_all(conn, card_ids if card_ids is not None else all_card_ids(conn), per)
     if not todo:
         return "채울 것이 없어요"
     r = fill(connect, todo, limit, allowed, log_fn)
@@ -475,7 +498,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.cmd == "fill":
         cards = [int(x) for x in args.cards.split(",") if x.strip()] or None
         with get_conn() as conn:
-            todo = plan(conn, cards if cards is not None else all_card_ids(conn), args.per)
+            todo = plan(conn, cards, args.per) if cards else plan_all(conn, all_card_ids(conn), args.per)
             n, cost = estimate(conn, todo, args.max)
         from generate.llm_client import month_spent
 

@@ -183,34 +183,31 @@ def _bank():
     return _BANK, bank
 
 
-def make_quiz(kind: str, concept: str, desc: str, pair: list[str] | None = None, user: str | None = None):
-    """복습 문제 하나. 문제 은행(tutor/bank.py, 013)에서 그 사용자가 아직 안 푼 문제를 꺼내고, 없을 때만 LLM 으로 만든다 (#354).
-    만든 문제는 은행에 넣어 튜터와 다른 사용자의 복습도 쓰게 한다. 튜터에서 푼 문제든 복습에서 푼 문제든, 이미 푼 문제와
-    문제 글이 같으면 내지 않는다 (bank.unseen). pair 는 헷갈리는 쌍일 때 [개념, 이웃]. 테스트는 이 함수를 바꿔 끼운다.
-    헷갈리는 쌍은 튜터와 열쇠가 달라(설명 글·이웃 고르기, review.prepare 와 agent.quiz_spec) 복습끼리만 은행을 같이 쓴다."""
+def _key(bank, concept: str, m: dict):
+    """재료({"kind", "desc", "pair"}, review.prepare)로 은행 열쇠. 튜터와 같은 재료라 은행을 같이 쓴다 (tutor/material.py, #385)."""
+    return bank.Key(concept, m["kind"], m["desc"], tuple(m["pair"]) if m.get("pair") else None)
+
+
+def pick_quiz(plan: dict, user: str):
+    """복습 문제 하나. 이미 푼 문제와 문제 글이 같은 것은 내지 않는다 (bank.unseen). 테스트는 이 함수를 바꿔 끼운다.
+    ① 이번 종류가 은행에 있으면 그것
+    ② 없으면 같은 개념의 다른 종류를 은행에서 바로 내고, 없던 종류는 뒤에서 만들어 은행에 넣는다 (#385, 전에는 8~15초 기다렸다)
+    ③ 은행에 하나도 없을 때만 그 자리에서 만든다 (학습자가 기다린다). 못 만들면 오류를 그대로 올린다"""
     maker, bank = _bank()
-    return maker.take(bank.Key(concept, kind, desc, tuple(pair) if pair else None), user)
-
-
-def banked_quiz(kind: str, concept: str, desc: str, pair: list[str] | None = None, user: str | None = None):
-    """은행에 그 사용자가 안 푼 문제가 있을 때만 꺼낸다. 없으면 만들지 않고 None (대체 문제용, #375). 테스트는 바꿔 끼운다."""
-    maker, bank = _bank()
-    return maker.take(bank.Key(concept, kind, desc, tuple(pair) if pair else None), user, make=False)
-
-
-def _fallback(plan: dict, user: str):
-    """이번 종류를 못 만들었을 때 같은 개념의 다른 종류를 은행에서 찾는다. 새로 만들지 않는다: 학습자가 이미
-    한 번 기다렸다 (#375). 하나도 없으면 None."""
-    for alt in plan.get("others", []):
+    concept, first = plan["concept"], _key(bank, plan["concept"], plan)
+    for m in (plan, *plan.get("others", [])):
+        key = _key(bank, concept, m)
         try:
-            quiz = banked_quiz(alt["kind"], plan["concept"], alt["desc"], alt.get("pair"), user=user)
+            quiz = maker.take(key, user, make=False, refill=key == first)
         except Exception as e:
-            log.warning("대체 문제를 꺼내지 못했어요 (%s, %s): %s", plan["concept"], alt["kind"], e)
+            log.warning("은행에서 꺼내지 못했어요 (%s, %s): %s", concept, key.kind, e)
             continue
         if quiz is not None:
-            log.info("복습 문제를 다른 종류로 냈어요 (%s, %s → %s)", plan["concept"], plan["kind"], alt["kind"])
+            if key != first:
+                log.info("복습 문제를 다른 종류로 냈어요 (%s, %s → %s)", concept, first.kind, key.kind)
+                maker.refill(first)
             return quiz
-    return None
+    return maker.take(first, user)
 
 
 @router.post("/review/quiz", response_model=ReviewQuizOut)
@@ -225,12 +222,10 @@ def review_quiz(req: ReviewQuizIn) -> ReviewQuizOut:
         return ReviewQuizOut(**plan["pending"])
     # LLM 을 부르는 동안에는 DB 연결을 잡고 있지 않는다
     try:
-        quiz = make_quiz(plan["kind"], plan["concept"], plan["desc"], plan.get("pair"), user=user)
+        quiz = pick_quiz(plan, user)
     except Exception as e:  # 모양 검사 실패(QuizError), 월 한도(BudgetExceeded), API 오류
         log.warning("복습 문제를 만들지 못했어요 (%s, %s): %s", plan["concept"], plan["kind"], e)
-        quiz = _fallback(plan, user)   # 같은 개념의 다른 종류가 은행에 있으면 그걸 낸다 (#375)
-        if quiz is None:
-            raise HTTPException(status_code=503, detail="문제를 만들지 못했어요. 잠시 뒤에 다시 해 주세요.") from None
+        raise HTTPException(status_code=503, detail="문제를 만들지 못했어요. 잠시 뒤에 다시 해 주세요.") from None
     with _conn() as conn:
         return ReviewQuizOut(**review.save(conn, user, req.node_id, quiz))
 

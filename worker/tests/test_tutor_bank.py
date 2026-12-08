@@ -5,11 +5,13 @@ import json
 import random
 import uuid
 from contextlib import contextmanager
+from datetime import datetime, timedelta, timezone
 
 import pytest
 
 import run_daily
 from generate.llm_client import BudgetExceeded
+from learner import review, state
 from tests.test_tutor_agent import script, tool_use
 from tutor import agent as ag
 from tutor import bank
@@ -478,6 +480,31 @@ def test_review_key_is_the_tutor_key(conn):
     w = World(conn)
     s = w.session(w.card2)
     assert bank.key_for(s, w.n("가"), "용어 뜻") == review_key(w)
+    # 헷갈리는 쌍도 같은 글(두 개념 설명)을 쓴다 (#385)
+    state.update(conn, w.user, w.n("가"), True, 0.25, now=datetime.now(timezone.utc) - timedelta(days=10))
+    plan = review.prepare(conn, w.user, w.ids["가"])
+    pair = bank.key_for(s, w.n("가"), "헷갈리는 쌍")
+    assert plan["kind"] == "헷갈리는 쌍" and (pair.desc, list(pair.pair)) == (plan["desc"], plan["pair"])
+
+
+def test_fill_plan_includes_review_concepts(conn):
+    """카드에 없는 개념도 누군가 복습할 개념이면 채운다. 쌍은 이웃마다, 이미 있는 만큼은 뺀다 (#385)."""
+    w = World(conn)
+    conn.execute("INSERT INTO concept_confusable (node_id, other_id, sim) VALUES (%s, %s, 0.7), (%s, %s, 0.9)",
+                 (w.ids["다"], w.ids["라"], w.ids["다"], w.ids["가"]))
+
+    def mine(todo):
+        return {(k.kind, k.pair and k.pair[1]): n for k, n in todo if k.concept == w.n("다")}
+
+    assert mine(bank.plan_all(conn, [w.card1, w.card2])) == {}          # 다 는 카드의 목표도 선수도 아니다
+    state.update(conn, w.user, w.n("다"), True, 0.25)
+    w.put(bank.Key(w.n("다"), "용어 뜻", "다 설명"), "하나")
+    want = {("용어 뜻", None): 2, ("틀린 설명", None): 3, ("O/X", None): 3,
+            ("헷갈리는 쌍", w.n("가")): 3, ("헷갈리는 쌍", w.n("라")): 3}
+    assert mine(bank.plan_all(conn, [w.card1, w.card2])) == want
+    state.update(conn, w.user, w.n("가"), True, 0.25)                   # 카드에도 있고 복습도 하는 개념은 한 번만
+    keys = [k for k, _ in bank.plan_all(conn, [w.card2])]
+    assert len(keys) == len(set(keys))
 
 
 def test_review_takes_from_the_bank_without_llm(conn, monkeypatch):
