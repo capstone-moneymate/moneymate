@@ -1,4 +1,4 @@
-import { useMutation, useQuery } from '@tanstack/react-query'
+import { skipToken, useMutation, useQuery } from '@tanstack/react-query'
 import { apiClient, USE_MOCK } from '@/api/client'
 import {
   calibrationMock,
@@ -84,11 +84,13 @@ const submitReviewAnswer = async ({
 /**
  * 복습할 개념의 문제 하나. 안 푼 문제가 있으면 서버가 같은 문제를 다시 준다.
  * 실패해도 저절로 다시 부르지 않는다 (다시 부르면 문제를 또 만든다). 화면의 "다시 시도"로만 부른다.
+ * 지금 문제를 푸는 동안 다음 개념으로도 불러 미리 받아 둔다 (#385). 다음 개념이 없으면 undefined 를 넘긴다.
+ * 미리 받기가 실패했으면 그 개념 차례에 한 번 더 부른다.
  */
-export const useReviewQuiz = (nodeId: number) => {
+export const useReviewQuiz = (nodeId: number | undefined) => {
   return useQuery({
     queryKey: ['learner', 'review-quiz', nodeId],
-    queryFn: () => fetchReviewQuiz(nodeId),
+    queryFn: nodeId === undefined ? skipToken : () => fetchReviewQuiz(nodeId),
     staleTime: Infinity,
     gcTime: 0,
     retry: false,
