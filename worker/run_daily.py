@@ -137,15 +137,33 @@ def watch_us_tickers() -> list[str]:
     return sorted(r[0] for r in rows if r[0] and not r[0].isdigit())
 
 
-def collect_sources(target: date) -> int:
+def collect_sources(target: date) -> str:
+    """공시·거시 발표·미국 8-K 를 따로 받는다. 하나가 실패해도 나머지는 받고, 끝에 실패한 것만 모아 올린다.
+
+    예전에는 한 줄로 이어 불러서 2026-12-08 공시(DART) 시간 초과 때 거시·8-K 까지 못 받았다.
+    """
     from collectors import sources
 
-    code = sources.main(["dart", target.isoformat(), "--save"])
-    code |= sources.main(["macro", target.isoformat(), "--save"])
+    jobs = [("공시", ["dart", target.isoformat(), "--save"]),
+            ("거시 발표", ["macro", target.isoformat(), "--save"])]
     us = watch_us_tickers()
     if us:
-        code |= sources.main(["sec", target.isoformat(), *us, "--save"])
-    return code
+        jobs.append(("미국 8-K", ["sec", target.isoformat(), *us, "--save"]))
+    done, failed = [], []
+    for name, argv in jobs:
+        try:
+            code = sources.main(argv)
+        except Exception as e:  # noqa: BLE001  하나 때문에 나머지를 멈추지 않는다
+            traceback.print_exc()
+            failed.append(f"{name}: {e.__class__.__name__}: {str(e)[:120]}")
+            continue
+        if code == 0:
+            done.append(name)
+        else:
+            failed.append(f"{name}: 종료 코드 {code}")
+    if failed:
+        raise RuntimeError(f"받음 {', '.join(done) or '없음'} / 실패 {'; '.join(failed)}")
+    return f"받음 {', '.join(done)}"
 
 
 def collect_etf(target: date) -> int:

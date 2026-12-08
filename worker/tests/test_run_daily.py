@@ -364,3 +364,36 @@ def test_schedule_adds_morning_and_close_jobs(monkeypatch):
     rd.schedule()
 
     assert jobs == [("job", 8, 0), ("close_job", 15, 40), ("close_job", 16, 10), ("close_job", 17, 10)]
+
+
+# --- 1차 자료: 공시·거시·8-K 를 따로 받는다 (2026-12-08 공시 실패로 거시·8-K 까지 못 받음) ---
+
+def test_collect_sources_keeps_going_when_dart_fails(monkeypatch):
+    from collectors import sources
+
+    called = []
+
+    def fake_main(argv):
+        called.append(argv[0])
+        if argv[0] == "dart":
+            raise RuntimeError("DART 목록 요청 3번 실패: ConnectTimeout")
+        return 0
+
+    monkeypatch.setattr(sources, "main", fake_main)
+    monkeypatch.setattr(rd, "watch_us_tickers", lambda: ["NVDA"])
+    with pytest.raises(RuntimeError) as e:
+        rd.collect_sources(date(2026, 12, 7))
+    assert called == ["dart", "macro", "sec"]
+    assert str(e.value) == "받음 거시 발표, 미국 8-K / 실패 공시: RuntimeError: DART 목록 요청 3번 실패: ConnectTimeout"
+
+
+def test_collect_sources_all_ok_and_exit_code(monkeypatch):
+    from collectors import sources
+
+    monkeypatch.setattr(sources, "main", lambda argv: 0)
+    monkeypatch.setattr(rd, "watch_us_tickers", lambda: [])
+    assert rd.collect_sources(date(2026, 12, 7)) == "받음 공시, 거시 발표"
+
+    monkeypatch.setattr(sources, "main", lambda argv: 1 if argv[0] == "macro" else 0)
+    with pytest.raises(RuntimeError, match="실패 거시 발표: 종료 코드 1"):
+        rd.collect_sources(date(2026, 12, 7))

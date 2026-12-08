@@ -122,3 +122,67 @@ def test_fill_sec_earnings_only_for_earnings_and_survives_sec_errors(monkeypatch
     assert sources.fill_sec_earnings(srcs) == 1
     assert srcs[0].numbers == {"매출액": 1}
     assert srcs[1].numbers == {} and srcs[2].numbers == {}  # 계약 공시는 안 채우고, SEC 오류는 비워 둔다
+
+
+# --- 연결 끊김·시간 초과는 다시 묻는다 (2026-12-08 운영 opendart 시간 초과) ---
+
+class _Res:
+    def __init__(self, data):
+        self.data = data
+
+    def json(self):
+        return self.data
+
+
+def test_get_json_retries_timeout_then_succeeds(monkeypatch):
+    import requests
+
+    from collectors import sources
+
+    tries, waits = [], []
+
+    def fake_get(url, params=None, timeout=None):
+        tries.append(url)
+        if len(tries) < 3:
+            raise requests.ConnectTimeout("시간 초과")
+        return _Res({"status": "000"})
+
+    monkeypatch.setattr(sources.requests, "get", fake_get)
+    monkeypatch.setattr(sources.time, "sleep", waits.append)
+    assert sources.get_json("https://x", name="DART 목록") == {"status": "000"}
+    assert len(tries) == 3 and waits == [5, 10]  # 5초, 10초 쉬고 세 번째에 성공
+
+
+def test_get_json_gives_up_without_key_in_message(monkeypatch):
+    import requests
+
+    from collectors import sources
+
+    def fake_get(url, params=None, timeout=None):
+        raise requests.ConnectionError(f"{url}?crtfc_key={params['crtfc_key']} 연결 실패")
+
+    monkeypatch.setattr(sources.requests, "get", fake_get)
+    monkeypatch.setattr(sources.time, "sleep", lambda s: None)
+    with pytest.raises(RuntimeError) as e:
+        sources.get_json("https://x", {"crtfc_key": "SECRET"}, name="DART 목록")
+    assert str(e.value) == "DART 목록 요청 3번 실패: ConnectionError"
+    assert e.value.__cause__ is None and e.value.__suppress_context__  # 키가 든 원래 오류는 붙이지 않는다
+
+
+def test_get_json_does_not_retry_other_errors(monkeypatch):
+    from collectors import sources
+
+    tries = []
+
+    class NotJson:
+        def json(self):
+            raise ValueError("JSON 아님")
+
+    def fake_get(url, params=None, timeout=None):
+        tries.append(1)
+        return NotJson()
+
+    monkeypatch.setattr(sources.requests, "get", fake_get)
+    with pytest.raises(ValueError):
+        sources.get_json("https://x", name="DART 목록")
+    assert tries == [1]
