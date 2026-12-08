@@ -347,7 +347,7 @@ const NewsCard = ({ card, rank, completed }: NewsCardProps) => {
     <Link to={`/news/${card.id}`} className="mm-ncard">
       <span className="meta">
         <span className="mm-chip solid">TOP {rank}</span>
-        {card.sourcePublishedAt && timeAgo(card.sourcePublishedAt)}
+        {card.sourcePublishedAt && sourceDate(card.sourcePublishedAt)}
       </span>
       <strong>{card.title}</strong>
       <span className="foot">
@@ -366,11 +366,17 @@ const NewsCard = ({ card, rank, completed }: NewsCardProps) => {
   )
 }
 
-/** 1차 자료 발표 시각 → "방금 전" / "N시간 전" / "N일 전" */
-const timeAgo = (iso: string) => {
-  const minutes = Math.floor((Date.now() - new Date(iso).getTime()) / 60000)
-  if (minutes < 60) return '방금 전'
-  const hours = Math.floor(minutes / 60)
-  if (hours < 24) return `${hours}시간 전`
-  return `${Math.floor(hours / 24)}일 전`
+/**
+ * 1차 자료 발표 날짜(KST) → "12월 7일 자료".
+ * 카드는 아침에 전날 자료로 만들어서 "N일 전" 으로 쓰면 오늘 카드도 지난 것처럼 보인다. 그래서 날짜를 쓴다
+ */
+const sourceDate = (iso: string) => {
+  const parts = new Intl.DateTimeFormat('ko-KR', {
+    timeZone: 'Asia/Seoul',
+    month: 'numeric',
+    day: 'numeric',
+  }).formatToParts(new Date(iso))
+  const month = parts.find((p) => p.type === 'month')?.value
+  const day = parts.find((p) => p.type === 'day')?.value
+  return `${month}월 ${day}일 자료`
 }
