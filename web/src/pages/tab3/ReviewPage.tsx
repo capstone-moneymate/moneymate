@@ -110,7 +110,7 @@ const ReviewQuestion = ({ item, last, onDone }: ReviewQuestionProps) => {
       </Notice>
     )
   }
-  return <QuizBody quiz={quiz.data} last={last} onDone={onDone} />
+  return <QuizBody quiz={quiz.data} before={item.pKnow} last={last} onDone={onDone} />
 }
 
 const KIND_BADGE: Record<ReviewQuizKind, string> = {
@@ -124,10 +124,13 @@ const LETTERS = 'ABCDEFGH'
 /** 문제 하나를 푸는 화면. 응답 시간은 문제가 화면에 뜬 순간(이 컴포넌트가 그려진 때)부터 잰다 */
 const QuizBody = ({
   quiz,
+  before,
   last,
   onDone,
 }: {
   quiz: ReviewQuiz
+  /** 답하기 전의 알 확률 (시연용 막대, #383) */
+  before: number
   last: boolean
   onDone: (result: ReviewResult | null) => void
 }) => {
@@ -164,6 +167,7 @@ const QuizBody = ({
                 explanation: result.explanation,
               },
               correctText: quiz.content.options[result.key],
+              mastery: { concept: result.concept, before, after: result.pKnow },
             }
           : undefined
       }

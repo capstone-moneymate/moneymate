@@ -390,6 +390,15 @@ def test_tie_goes_to_target_that_other_targets_need():
     assert ag.must_ask(s) == "가"
 
 
+def test_graded_has_mastery_before_and_after():
+    # 시연용 막대: 이 답을 반영하기 전·후의 알 확률을 graded 에 담는다 (#383)
+    q = qz.Quiz("용어 뜻", "순이익", {"question": "?", "options": ["a", "b"]}, 0, "", 0.5)
+    s = session({"순이익": 0.5})
+    s.status, s.pending, s.log = "waiting", ("t1", q), [{"tool": "ask_quiz"}]
+    ag.grade(s, 1, 2)
+    assert s.events[-1]["know"] == {"before": 0.5, "after": 0.3}   # FakeMastery: 틀리면 0.3
+
+
 def test_sort_quiz_graded_has_parts_and_notes():
     # 사례 분류는 사례마다 맞았는지·이유를 graded 에 담고, 사례별 확신을 묶어 넘긴다 (#331)
     q = qz.Quiz("사례 분류", "유통 주식 수", {"baskets": ["해당", "아님"], "cases": ["가", "나", "다"]}, [0, 1, 1], "해설",

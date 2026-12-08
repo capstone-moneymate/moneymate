@@ -11,6 +11,7 @@
 - graded  {concept, kind, correct, key, explanation}  채점 결과. 답한 뒤라 정답(key)을 같이 준다.
           사례 분류는 parts(사례마다 맞았는지)와 notes(사례마다 이유, 예전 문제는 없음)를 더 준다 (#331)
           보기 고르기(용어 뜻·틀린 설명·헷갈리는 쌍)를 틀리면 note(고른 보기가 왜 틀렸는지, 예전 문제는 없음)를 더 준다 (#344)
+          know {before, after}: 이 답을 반영하기 전·후의 알 확률 (화면은 시연 모드에서만 보여 준다, #383)
 - done    {by}                                    끝 (go_main: 본 문제로 / quiz_limit / call_limit / no_tool / stop:오류 / no_targets)
 응답의 events 는 이번 요청에서 새로 생긴 것만이다 (GET 은 전부).
 

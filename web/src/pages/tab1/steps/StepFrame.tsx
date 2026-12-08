@@ -2,6 +2,7 @@ import type { ReactNode } from 'react'
 import { Mate, type MateMood } from '@/components/Mate'
 import type { AnswerResult, Confidence } from '@/types/card'
 import { AnswerFeedback } from '@/pages/tab1/steps/AnswerFeedback'
+import type { MasteryChange } from '@/pages/tab1/steps/MasteryBar'
 
 interface StepFrameProps {
   /** 말풍선 위 작은 글자 (예: "퀴즈 1 / 2", "순서 맞추기") */
@@ -21,7 +22,12 @@ interface StepFrameProps {
    */
   confidence?: ConfidenceProps
   /** 채점 결과. 있으면 아래 칸이 초록(맞음)·빨강(틀림)으로 바뀌고 해설을 버튼 위에 보여 준다 */
-  feedback?: { result: AnswerResult; correctText?: string; wrongNote?: string }
+  feedback?: {
+    result: AnswerResult
+    correctText?: string
+    wrongNote?: string
+    mastery?: MasteryChange
+  }
   /** 내용을 세로 가운데에 둔다 (말풍선 없는 대기 화면, #325) */
   center?: boolean
 }

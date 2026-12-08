@@ -19,6 +19,7 @@ answer() 로 답을 넣으면 채점 → get_mastery 갱신 → tool_result 로 
 비용: llm_client.create 가 월 한도를 확인하고 기록한다 (module=tutor, 퀴즈 출제는 tutor_quiz).
 """
 import json
+import logging
 from collections import deque
 from dataclasses import dataclass, field
 from typing import Callable
@@ -29,6 +30,8 @@ from generate.llm_client import OPUS, create
 from tutor import quiz as qz
 from tutor.mastery import Mastery
 from validate.validators import find_banned
+
+log = logging.getLogger(__name__)
 
 MODEL = OPUS
 EFFORT = "low"     # 2026-11-23 측정: low 가 medium 보다 빠르고 일관됐다 (scripts/measure_tutor_latency.py)
@@ -527,10 +530,14 @@ def grade(s: Session, response, confidence, response_ms: int | None = None,
         combined = qz.combine_confidence(parts, list(case_confidence))
         if combined is not None:
             confidence = combined
+    before = _know(s, q.concept)
     p = s.mastery.answer(s.user, q, response, correct, confidence, response_ms=response_ms,
                          answer_changes=answer_changes, parts=parts)
     s.log[-1]["result"] = {"correct": correct, "confidence": confidence}
-    s.events.append(graded_event(q, correct, parts, response))
+    graded = graded_event(q, correct, parts, response)
+    if before is not None:   # 이 답으로 바뀐 알 확률. 화면은 시연 모드에서만 보여 준다 (#383)
+        graded["know"] = {"before": round(before, 4), "after": round(p, 4)}
+    s.events.append(graded)
     s.pending, s.status = None, "running"
     try:
         # 지금 상태(ready_concepts 와 같은 내용)를 같이 넘긴다. 없으면 튜터가 퀴즈 두 개마다 상태 확인을 따로 불러
@@ -543,6 +550,15 @@ def grade(s: Session, response, confidence, response_ms: int | None = None,
         raise
     s.messages.append(answer_message(tool_use_id, q, correct, confidence, p, state, parts))
     return s
+
+
+def _know(s: Session, concept: str) -> float | None:
+    """지금 알 확률 (시연용 막대의 "답하기 전" 값, #383). 보여 주기만 하는 값이라 못 읽어도 채점은 그대로 한다."""
+    try:
+        return s.mastery.get_mastery(s.user).get(concept)
+    except Exception as e:
+        log.warning("답하기 전 알 확률을 못 읽었어요: %s", e)
+        return None
 
 
 def graded_event(q: qz.Quiz, correct: bool, parts: list[bool] | None = None, response=None) -> dict:
