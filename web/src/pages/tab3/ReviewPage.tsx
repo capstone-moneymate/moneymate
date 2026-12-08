@@ -164,6 +164,10 @@ const QuizBody = ({
                 explanation: result.explanation,
               },
               correctText: quiz.content.options[result.key],
+              mastery:
+                result.pKnowBefore == null
+                  ? undefined
+                  : { concept: result.concept, before: result.pKnowBefore, after: result.pKnow },
             }
           : undefined
       }

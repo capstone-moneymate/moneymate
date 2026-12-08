@@ -66,6 +66,7 @@ public final class LearnerDtos {
      *
      * @param key   정답 보기 번호
      * @param pKnow 반영한 뒤의 알 확률 (BKT)
+     * @param pKnowBefore 이 답을 반영하기 바로 전의 알 확률 (시연용 막대). 예전 채점 서버면 null
      * @param dueAt 다음 복습일 (ISO 시각)
      */
     public record ReviewResult(
@@ -74,6 +75,7 @@ public final class LearnerDtos {
             String explanation,
             String concept,
             @JsonAlias("p_know") double pKnow,
+            @JsonAlias("p_know_before") Double pKnowBefore,
             @JsonAlias("due_at") String dueAt) {
     }
 

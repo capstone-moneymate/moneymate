@@ -26,6 +26,16 @@ class UnknownConcept(LookupError):
     """concept_nodes 에 없는 개념 이름."""
 
 
+class NewP(float):
+    """답을 반영한 새 알 확률. 보통 숫자처럼 쓰고, before 에 이 답을 반영하기 바로 전 값이 있다 (시연용 막대, #383).
+    따로 읽으면 그 사이 다른 답이 끼어들 수 있어서, 고칠 때 잠그고 읽은 값을 같이 돌려준다."""
+
+    def __new__(cls, value: float, before: float):
+        p = super().__new__(cls, value)
+        p.before = before
+        return p
+
+
 def get_mastery(conn, user_id: str, params: bkt.Params = bkt.DEFAULT) -> dict[str, float]:
     """개념 지도의 모든 개념에 대한 알 확률. 아직 안 풀어 본 개념은 처음 값(p_init)이다."""
     rows = conn.execute(
@@ -235,4 +245,4 @@ def _apply(conn, user_id: str, node_id: int, correct: bool, guess_p: float, para
         (new_p, memory.stability, memory.difficulty, memory.last_review, memory.due,
          sure_wrong, now, correct, user_id, node_id),
     )
-    return new_p
+    return NewP(new_p, float(p))

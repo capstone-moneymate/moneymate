@@ -3,7 +3,7 @@ import { useAnswerMeter } from '@/lib/answerMeter'
 import type { AnswerMeta, Confidence } from '@/types/card'
 import type { ChoiceContent, TutorChoiceKind, TutorGradedEvent } from '@/types/tutor'
 import { StepFrame } from '@/pages/tab1/steps/StepFrame'
-import { tutorResult } from '@/pages/tab1/steps/tutorResult'
+import { tutorMastery, tutorResult } from '@/pages/tab1/steps/tutorResult'
 
 interface TutorChoiceQuizProps {
   kind: TutorChoiceKind
@@ -74,6 +74,7 @@ export const TutorChoiceQuiz = ({
               // "정답: …" 줄은 넣지 않는다: 위 보기에서 정답이 파랗게 보인다 (#344)
               result: tutorResult(graded),
               wrongNote: graded.note,
+              mastery: tutorMastery(graded),
             }
           : undefined
       }

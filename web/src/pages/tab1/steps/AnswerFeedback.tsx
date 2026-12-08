@@ -1,4 +1,6 @@
+import { DEMO } from '@/lib/demo'
 import type { AnswerResult } from '@/types/card'
+import { MasteryBar, type MasteryChange } from '@/pages/tab1/steps/MasteryBar'
 
 interface AnswerFeedbackProps {
   result: AnswerResult
@@ -6,13 +8,20 @@ interface AnswerFeedbackProps {
   correctText?: string
   /** 틀렸을 때 고른 보기가 왜 틀렸는지 한 문장 (튜터 보기 고르기, #344) */
   wrongNote?: string
+  /** 이 답으로 바뀐 알 확률. 시연 모드(?demo=1)에서만 보여 준다 (#383) */
+  mastery?: MasteryChange
 }
 
 /**
  * 코드 채점 단계(퀴즈·인과 순서·차트)의 맞음·틀림 + 해설.
  * 학습 화면 아래에서 올라오는 색 칸(StepFrame 의 feedback) 안에 들어간다 (UI 시안 app.html 의 .verdict·.why)
  */
-export const AnswerFeedback = ({ result, correctText, wrongNote }: AnswerFeedbackProps) => {
+export const AnswerFeedback = ({
+  result,
+  correctText,
+  wrongNote,
+  mastery,
+}: AnswerFeedbackProps) => {
   const ok = result.isCorrect === true
   // 차트 문제 해설 끝의 "계산: …" 줄은 코드가 붙인 계산식이라 따로 한 줄로 보여 준다 (#327)
   const [why, calc] = (result.explanation ?? '').split(/\n(?=계산:)/)
@@ -33,6 +42,7 @@ export const AnswerFeedback = ({ result, correctText, wrongNote }: AnswerFeedbac
         {!ok && wrongNote ? `${why} ${wrongNote}` : why}
         {calc && <span className="mt-1.5 block text-[13.5px] font-bold opacity-80">{calc}</span>}
       </p>
+      {DEMO && mastery && <MasteryBar {...mastery} />}
     </div>
   )
 }

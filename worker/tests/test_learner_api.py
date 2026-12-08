@@ -249,7 +249,7 @@ def test_review_answer_passes_values_and_maps_errors(client, monkeypatch):
             raise api.review.QuizNotFound(quiz_id)
         if quiz_id == 409:
             raise api.review.AlreadyAnswered(quiz_id)
-        return {"correct": False, "key": 2, "explanation": "해설", "concept": "EPS", "p_know": 0.15,
+        return {"correct": False, "key": 2, "explanation": "해설", "concept": "EPS", "p_know": 0.15, "p_know_before": 0.4,
                 "due_at": "2026-11-25T09:00:00+00:00"}
 
     monkeypatch.setattr(api, "_conn", FakeConn)
@@ -257,7 +257,7 @@ def test_review_answer_passes_values_and_maps_errors(client, monkeypatch):
     body = {"user_id": USER, "quiz_id": 9, "answer": 1, "confidence": 2, "response_ms": 4200, "answer_changes": 1}
     r = client.post("/learner/review/answer", json=body)
     assert r.status_code == 200
-    assert r.json() == {"correct": False, "key": 2, "explanation": "해설", "concept": "EPS", "p_know": 0.15,
+    assert r.json() == {"correct": False, "key": 2, "explanation": "해설", "concept": "EPS", "p_know": 0.15, "p_know_before": 0.4,
                         "due_at": "2026-11-25T09:00:00Z"}
     assert seen["args"] == (USER, 9, 1, 2, {"response_ms": 4200, "answer_changes": 1})
     assert client.post("/learner/review/answer", json=body | {"quiz_id": 404}).status_code == 404

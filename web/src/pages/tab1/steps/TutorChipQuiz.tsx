@@ -10,7 +10,7 @@ import type {
   TutorGradedEvent,
 } from '@/types/tutor'
 import { StepFrame } from '@/pages/tab1/steps/StepFrame'
-import { tutorResult } from '@/pages/tab1/steps/tutorResult'
+import { tutorMastery, tutorResult } from '@/pages/tab1/steps/tutorResult'
 
 type ChipQuizProps = {
   badge: string
@@ -172,7 +172,7 @@ export const TutorChipQuiz = (props: ChipQuizProps) => {
       buttonDisabled={reusable && !graded && (!ready || pending)}
       onButton={reusable && !graded ? checkSort : onNext}
       confidence={graded || reusable ? undefined : { disabled: !ready || pending, onPick: check }}
-      feedback={graded ? { result: tutorResult(graded) } : undefined}
+      feedback={graded ? { result: tutorResult(graded), mastery: tutorMastery(graded) } : undefined}
     >
       {props.kind === '칩 빈칸' && (
         <p className="mm-box px-[18px] py-4 text-lg leading-[2.4] font-extrabold tracking-[-0.02em]">

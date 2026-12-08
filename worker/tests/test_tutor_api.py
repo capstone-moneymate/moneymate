@@ -62,7 +62,8 @@ def test_start_answer_done(client, monkeypatch, no_guard):
     a = client.post(f"/tutor/{r['session_id']}/answer", json={"user_id": USER, "answer": 0, "confidence": 2}).json()
     assert [e["type"] for e in a["events"]] == ["graded"]                # 채점 결과를 먼저 (#281)
     assert a["events"][0] | {"explanation": "해설"} == {"type": "graded", "concept": "순이익", "kind": "용어 뜻",
-                                                      "correct": True, "key": 0, "explanation": "해설"}
+                                                      "correct": True, "key": 0, "explanation": "해설",
+                                                      "know": {"before": 0.0, "after": 0.75}}
     assert a["status"] == "running"
 
     settle(r["session_id"])                                               # 다음 이벤트는 뒤에서 만든다

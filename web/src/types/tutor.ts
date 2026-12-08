@@ -62,6 +62,8 @@ export interface TutorGradedEvent {
   notes?: string[]
   /** 용어 뜻·틀린 설명·헷갈리는 쌍을 틀렸을 때만: 고른 보기가 왜 틀렸는지 한 문장. 예전 문제는 없다 (#344) */
   note?: string
+  /** 이 답을 반영하기 전·후의 알 확률 (BKT, 0~1). 풀었던 내용 보기에는 없다 (#383) */
+  know?: { before: number; after: number }
 }
 
 /** 설명. 정의·보충·예시 칸이 따로 온다. example 은 빈 문자열일 수 있다 (그러면 "예를 들면" 상자를 숨긴다) */

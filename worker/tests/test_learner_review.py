@@ -128,6 +128,7 @@ def test_answer_updates_state_logs_and_closes_quiz(conn):
 
     assert got["correct"] is True and got["key"] == key and got["explanation"] == CHOICE["explanation"]
     assert got["concept"] == label and got["p_know"] > before
+    assert got["p_know_before"] == pytest.approx(before)      # 시연용 막대 (#383)
     assert got["due_at"] > T0 + timedelta(days=2)             # 두 번째 Good 은 간격이 더 벌어진다
     row = conn.execute("""SELECT source, quiz_kind, is_correct, confidence, response_ms, answer_changes, answer, card_id
                             FROM concept_answers WHERE user_id = %s::uuid AND node_id = %s""", (user, node)).fetchone()

@@ -26,6 +26,7 @@ from typing import Callable
 from concepts.concept_map import term_key
 from concepts.prereq_check import KNOW_P, break_cycles, ready_concepts
 from generate.llm_client import OPUS, create
+from learner.state import NewP
 from tutor import quiz as qz
 from tutor.mastery import Mastery
 from validate.validators import find_banned
@@ -530,7 +531,10 @@ def grade(s: Session, response, confidence, response_ms: int | None = None,
     p = s.mastery.answer(s.user, q, response, correct, confidence, response_ms=response_ms,
                          answer_changes=answer_changes, parts=parts)
     s.log[-1]["result"] = {"correct": correct, "confidence": confidence}
-    s.events.append(graded_event(q, correct, parts, response))
+    graded = graded_event(q, correct, parts, response)
+    if isinstance(p, NewP):   # 이 답으로 바뀐 알 확률. 화면은 시연 모드에서만 보여 준다 (#383)
+        graded["know"] = {"before": round(p.before, 4), "after": round(p, 4)}
+    s.events.append(graded)
     s.pending, s.status = None, "running"
     try:
         # 지금 상태(ready_concepts 와 같은 내용)를 같이 넘긴다. 없으면 튜터가 퀴즈 두 개마다 상태 확인을 따로 불러

@@ -78,7 +78,7 @@ class LearnerControllerTest {
     void reviewQuizAndAnswerPassThroughForCheckedUser() {
         LearnerDtos.ReviewQuiz quiz = new LearnerDtos.ReviewQuiz(9L, 3L, "EPS", "O/X",
                 java.util.Map.of("statement", "문장", "options", List.of("O", "X")), 0.5);
-        LearnerDtos.ReviewResult result = new LearnerDtos.ReviewResult(true, 0, "해설", "EPS", 0.65,
+        LearnerDtos.ReviewResult result = new LearnerDtos.ReviewResult(true, 0, "해설", "EPS", 0.65, 0.4,
                 "2026-11-26T09:00:00Z");
         when(client.reviewQuiz(USER.toString(), 3L)).thenReturn(quiz);
         when(client.reviewAnswer(USER.toString(), 9L, 0, 2, 4200, 1)).thenReturn(result);
