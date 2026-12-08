@@ -56,7 +56,7 @@ class FakeMastery:
         else:
             new = min(cur, 0.30)
         self.p[user_id][concept] = new
-        return new
+        return state.NewP(new, cur)
 
     def answer(self, user_id, quiz, response, correct, confidence, *, response_ms=None, answer_changes=None,
                parts=None) -> float:

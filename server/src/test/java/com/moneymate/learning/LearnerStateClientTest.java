@@ -162,7 +162,7 @@ class LearnerStateClientTest {
                         {"user_id":"11111111-2222-3333-4444-555555555555","quiz_id":9,"answer":1,
                          "confidence":2,"response_ms":4200,"answer_changes":1}"""))
                 .andRespond(withSuccess("""
-                        {"correct":false,"key":2,"explanation":"해설","concept":"EPS","p_know":0.15,
+                        {"correct":false,"key":2,"explanation":"해설","concept":"EPS","p_know":0.15,"p_know_before":0.4,
                          "due_at":"2026-11-25T09:00:00Z"}""", MediaType.APPLICATION_JSON));
 
         LearnerDtos.ReviewResult r = client.reviewAnswer(USER, 9L, 1, 2, 4200, 1);
@@ -171,6 +171,7 @@ class LearnerStateClientTest {
         assertThat(r.key()).isEqualTo(2);
         assertThat(r.explanation()).isEqualTo("해설");
         assertThat(r.pKnow()).isEqualTo(0.15);
+        assertThat(r.pKnowBefore()).isEqualTo(0.4);
         assertThat(r.dueAt()).isEqualTo("2026-11-25T09:00:00Z");
         server.verify();
     }

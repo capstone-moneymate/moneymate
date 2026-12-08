@@ -128,7 +128,7 @@ def save(conn, user_id: str, node_id: int, quiz, rng: random.Random | None = Non
 def answer(conn, user_id: str, quiz_id: int, picked, confidence=None, *, response_ms: int | None = None,
            answer_changes: int | None = None, now: datetime | None = None) -> dict:
     """답 하나를 채점하고 반영한다: 알 확률·복습 일정(state.update) → concept_answers 기록 → 문제에 답한 시각.
-    돌려주는 값: {correct, key, explanation, concept, p_know, due_at}."""
+    돌려주는 값: {correct, key, explanation, concept, p_know, p_know_before, due_at}."""
     now = now or datetime.now(timezone.utc)
     row = conn.execute(
         """SELECT q.node_id, n.label, q.quiz_kind, q.guess_p, q.content, q.answer_key, q.explanation, q.answered_at
@@ -155,7 +155,7 @@ def answer(conn, user_id: str, quiz_id: int, picked, confidence=None, *, respons
     (due_at,) = conn.execute(
         "SELECT due_at FROM user_concept_state WHERE user_id = %s::uuid AND node_id = %s", (user_id, node_id)).fetchone()
     return {"correct": correct, "key": key, "explanation": explanation, "concept": label, "p_know": p_know,
-            "due_at": due_at}
+            "p_know_before": p_know.before, "due_at": due_at}
 
 
 def _out(quiz_id: int, node_id: int, concept: str, kind: str, content: dict, guess_p: float) -> dict:

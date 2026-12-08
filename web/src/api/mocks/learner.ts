@@ -187,6 +187,7 @@ export const mockReviewAnswer = (quizId: number, answer: number): ReviewResult =
     explanation,
     concept: item?.concept ?? '개념',
     pKnow: correct ? 0.88 : 0.15,
+    pKnowBefore: item?.pKnow,
     dueAt: new Date(Date.now() + days * 24 * 60 * 60 * 1000).toISOString(),
   }
 }
