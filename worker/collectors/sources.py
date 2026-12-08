@@ -20,6 +20,7 @@ import csv
 import json
 import os
 import sys
+import time
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
 from pathlib import Path
@@ -39,6 +40,25 @@ DART_VIEW_URL = "https://dart.fss.or.kr/dsaf001/main.do?rcpNo={}"
 # /1/100/ = 1~100번째 줄. 처음에 /1/10/ 이라 14일치 중 결정일 이후가 잘려 판정을 못 했다 (2026-10-28 실호출로 발견)
 ECOS_URL = "https://ecos.bok.or.kr/api/StatisticSearch/{key}/json/kr/1/100/722Y001/D/{start}/{end}/0101000"
 MACRO_CALENDAR = Path(__file__).resolve().parent / "macro_calendar.csv"
+
+
+def get_json(url: str, params: dict | None = None, *, name: str, retries: int = 3, wait: float = 5,
+             timeout: float = 20) -> dict:
+    """GET 해서 JSON 을 돌려준다. 연결 끊김·시간 초과면 쉬었다가(5초, 10초) 다시 묻는다.
+
+    2026-12-08 08:00 운영 수집에서 opendart 연결이 한 번 시간 초과돼 그날 공시를 통째로 못 받았다.
+    마지막까지 실패하면 주소를 뺀 오류를 올린다: requests 오류 문장에는 인증키가 든 주소가 들어가
+    실행 기록(run_daily.jsonl)에 키가 남는다.
+    """
+    for attempt in range(1, retries + 1):
+        try:
+            return requests.get(url, params=params, timeout=timeout).json()
+        except (requests.ConnectionError, requests.Timeout) as e:
+            if attempt == retries:
+                raise RuntimeError(f"{name} 요청 {retries}번 실패: {type(e).__name__}") from None
+            print(f"  {name} 재시도 {attempt}/{retries - 1}: {type(e).__name__}")
+            time.sleep(wait * attempt)
+    raise AssertionError("unreachable")
 
 
 @dataclass
@@ -93,10 +113,10 @@ def fetch_dart(d: date, api_key: str | None = None) -> list[Source]:
     for ty in ("I", "B"):
         page = 1
         while True:
-            res = requests.get(DART_LIST_URL, params={
+            res = get_json(DART_LIST_URL, {
                 "crtfc_key": api_key, "bgn_de": ymd, "end_de": ymd,
                 "pblntf_ty": ty, "page_no": page, "page_count": 100,
-            }, timeout=20).json()
+            }, name="DART 목록")
             if res.get("status") == "013":  # 조회된 데이터 없음
                 break
             if res.get("status") != "000":
@@ -292,7 +312,7 @@ def fetch_bok_rate(d: date, api_key: str | None = None) -> dict | None:
         raise RuntimeError("ECOS_API_KEY 가 비어 있습니다 (ecos.bok.or.kr 인증키 신청 후 .env 에 넣기)")
     url = ECOS_URL.format(key=api_key, start=(d - timedelta(days=10)).strftime("%Y%m%d"),
                           end=(d + timedelta(days=3)).strftime("%Y%m%d"))
-    return bok_rate_change(ecos_rows(requests.get(url, timeout=20).json()), d)
+    return bok_rate_change(ecos_rows(get_json(url, name="ECOS 기준금리")), d)
 
 
 def ecos_rows(res: dict) -> list[dict]:
