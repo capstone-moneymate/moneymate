@@ -1,4 +1,4 @@
-"""개념 지도 ④ 선수 관계 다수결. 실제 API 는 부르지 않는다 (ask_once 나 create 를 가짜로 바꾼다)."""
+"""개념 사전 ④ 선수 관계 다수결. 실제 API 는 부르지 않는다 (ask_once 나 create 를 가짜로 바꾼다)."""
 import json
 from types import SimpleNamespace
 

@@ -4,6 +4,16 @@
 
 > 실행 방법은 개발이 진행되면서 채웁니다. (8주차 정리)
 
+## 용어 정리
+
+| 이름 | 무엇을 잇나 | 예 | DB 표 · 코드 |
+| :--- | :--- | :--- | :--- |
+| **인과 사전** | 원인 → 결과 | 기준금리 인상 → 국채 금리 | `concepts`, `causal_edges` · `db/seeds/concepts.csv`, `worker/concepts/graph.py` |
+| **개념 사전** | 먼저 알아야 할 용어 → 다음 용어 (선수 관계) | 자기자본 → 자기자본 대비 투자 비율 | `concept_nodes`, `concept_prereq`, `concept_confusable` · `worker/concepts/concept_map.py`, `build_map.py`, `load_map.py` |
+| **나의 인과 지도** | 탭 3 화면. 내가 배운 인과 사전 개념과 연결 | | `/api/mypage/map` |
+
+개념 사전 코드의 영어 이름은 `concept_map`(`ConceptMap`)으로 남아 있다. 2026-12-10 (#395) 전 문서·기록의 "개념 사전"은 지금의 인과 사전, "개념 지도"는 지금의 개념 사전이다.
+
 ---
 
 ## 폴더 구조
@@ -23,7 +33,7 @@
 | :--- | :--- |
 | `collectors/` | 13F, ETF, 가격, 뉴스 수집 |
 | `compute/` | 큰손 변화, 겹침, ETF 추세, 지표, 뉴스 선별 계산 |
-| `concepts/` | 인과 뼈대 (경로 탐색, seeds 적재, 개념 제안) |
+| `concepts/` | 인과 사전 (경로 탐색, seeds 적재, 개념 제안)과 개념 사전 (용어·선수 관계 만들기와 적재) |
 | `generate/` | LLM 호출, 출제, 이유 생성, 채점 (`prompts/`에 프롬프트) |
 | `validate/` | 출제 결과 검증 (형식, 정답, 금지 표현, 중복, 근거 날짜) |
 | `eval/` | 채점 신뢰도 (κ) |

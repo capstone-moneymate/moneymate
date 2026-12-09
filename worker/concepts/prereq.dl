@@ -1,9 +1,9 @@
-% 개념 지도 선수 관계 규칙 (사람1, #199). 엔진: concepts/datalog.py, 쓰는 곳: concepts/prereq_check.py
+% 개념 사전 선수 관계 규칙 (사람1, #199). 엔진: concepts/datalog.py, 쓰는 곳: concepts/prereq_check.py
 % 인과 규칙(rules.dl)과 같은 엔진·같은 방식이다. 판단 기준은 이 파일에만 있다.
 %
 % 사실 (코드가 넣는다)
 %   prereq(앞, 뒤)   "앞 개념을 알아야 뒤 개념을 이해할 수 있다". #198 ④ 다수결로 남은 연결
-%   concept(C)       개념 지도의 개념
+%   concept(C)       개념 사전의 개념
 %   user(U)          사용자
 %   knows(U, C)      U 가 C 를 안다 (BKT 알 확률이 기준 이상. 기준은 코드가 정한다)
 % 선수 관계는 인과가 아니다. "금리 인상이 주가를 누른다"가 아니라 "EPS 를 이해하려면 순이익을 먼저 알아야 한다"(배우는 순서)다.

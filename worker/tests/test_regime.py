@@ -73,7 +73,7 @@ def test_verify_by_regime():
     # 손계산: 인하 → 국채 금리 (-1), 국채 금리 → 성장주 평상시 (-1) → (+1) ▲ / 경기 침체 (+1) → (-1) ▼
     assert verify(QUIZ, SOURCE).errors == []                              # 국면을 안 주면 평상시 (예전과 같음)
     errors = verify(QUIZ, SOURCE, regime="recession").errors
-    assert errors == ["오르내림 방향이 개념 사전과 다름 (사전: 하락 압력, 퀴즈: 상승 압력)"]
+    assert errors == ["오르내림 방향이 인과 사전과 다름 (사전: 하락 압력, 퀴즈: 상승 압력)"]
     assert verify({**QUIZ, "direction": "down"}, SOURCE, regime="recession").errors == []
 
 

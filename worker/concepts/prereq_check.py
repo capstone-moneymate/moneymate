@@ -1,4 +1,4 @@
-"""개념 지도 선수 관계 순환 검사와 ready (사람1, #199). 규칙은 concepts/prereq.dl, 엔진은 concepts/datalog.py.
+"""개념 사전 선수 관계 순환 검사와 ready (사람1, #199). 규칙은 concepts/prereq.dl, 엔진은 concepts/datalog.py.
 코드는 사실을 넣고 결론을 읽기만 한다. 무엇이 순환이고 무엇이 준비됐는지는 규칙이 정한다.
 
 순환 끊기: 규칙이 "순환 위에 있는 연결"(cycle_edge)을 내면, 그중 표(votes)가 가장 적은 연결 하나를 빼고 다시 계산한다.

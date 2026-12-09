@@ -117,8 +117,8 @@ def card_schema() -> dict:
 # --- 입력 만들기 ---
 
 def build_system(concepts: list[Concept]) -> str:
-    """프롬프트 + 개념 사전. 사전은 매번 같아서 캐시된다."""
-    lines = [PROMPT, "", "## 개념 사전 (concept_ids 에는 이 id 만. id | 이름 | 테마)"]
+    """프롬프트 + 인과 사전. 사전은 매번 같아서 캐시된다."""
+    lines = [PROMPT, "", "## 인과 사전 (concept_ids 에는 이 id 만. id | 이름 | 테마)"]
     lines += [f"{c.id} | {c.name} | {c.theme}" for c in concepts]
     return "\n".join(lines)
 

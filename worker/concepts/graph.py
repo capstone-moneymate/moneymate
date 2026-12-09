@@ -1,4 +1,4 @@
-"""개념 사전 경로 탐색 (B). 개념 사이의 연결(올리는 힘 / 누르는 힘)을 부호 있는 방향 그래프로 읽고,
+"""인과 사전 경로 탐색 (B). 개념 사이의 연결(올리는 힘 / 누르는 힘)을 부호 있는 방향 그래프로 읽고,
 시작 개념에서 결과 개념까지의 경로·최종 방향·모호성을 계산한다.
 
 방향과 모호성은 규칙(concepts/rules.dl)을 Datalog 엔진(concepts/datalog.py)으로 고정점까지 계산해 정한다 (#156).
@@ -17,7 +17,7 @@ effect() 는 방향 결론과 경로 부호가 같은지 매번 확인한다.
 - 연결은 "from 이 커지면 to 를 올린다(up = +1) / 누른다(down = -1)"로 읽는다
 - 경로의 부호 = 연결 부호의 곱. 시작 개념이 줄어드는 사건이면 한 번 더 뒤집는다
 - 같은 두 개념 사이에 부호가 다른 경로가 함께 있으면 모호(ambiguous). 순서 맞추기 정답으로 쓰지 않는다
-- 경로는 같은 개념을 두 번 지나지 않는 경로만 센다. 개념 사전에는 순환이 없어야 한다 (평상시와 국면마다, find_any_cycle)
+- 경로는 같은 개념을 두 번 지나지 않는 경로만 센다. 인과 사전에는 순환이 없어야 한다 (평상시와 국면마다, find_any_cycle)
 """
 import argparse
 import csv
@@ -70,7 +70,7 @@ def load_graph(seeds_dir: Path = SEEDS) -> Graph:
 def _check_edge(names: dict[str, str], src: str, dst: str, force: str) -> None:
     for cid in (src, dst):
         if cid not in names:
-            raise ValueError(f"개념 사전에 없는 개념: {cid} ({src} -> {dst})")
+            raise ValueError(f"인과 사전에 없는 개념: {cid} ({src} -> {dst})")
     if force not in SIGN:
         raise ValueError(f"force_dir 는 up / down 중 하나: {force} ({src} -> {dst})")
 
@@ -154,7 +154,7 @@ def signed_paths(g: Graph, start: str, end: str, regime: str = NORMAL) -> list[t
     """
     for cid in (start, end):
         if cid not in g.out:
-            raise ValueError(f"개념 사전에 없는 개념: {cid}")
+            raise ValueError(f"인과 사전에 없는 개념: {cid}")
     out = regime_out(g, regime)   # 모르는 국면이면 오류. 연결 부호를 읽는 데만 쓴다
     d = derive(g)
     on_path = d.steps.get((start, end), frozenset()) if regime == NORMAL else d.steps_r.get((start, end, regime), frozenset())
@@ -278,7 +278,7 @@ def format_path(g: Graph, path: list[str]) -> str:
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="개념 사전 경로·방향·모호성")
+    parser = argparse.ArgumentParser(description="인과 사전 경로·방향·모호성")
     parser.add_argument("--from", dest="start", help="시작 개념 id (예: rate_cut)")
     parser.add_argument("--to", dest="end", help="결과 개념 id (예: growth_valuation)")
     parser.add_argument("--change", choices=[UP, DOWN], default=UP, help="시작 개념이 커지면 up, 줄어들면 down")

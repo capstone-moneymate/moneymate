@@ -1,4 +1,4 @@
-"""개념 지도 선수 관계 순환 검사와 ready (#199). 손으로 만든 작은 그래프로, 손계산과 같은지 본다."""
+"""개념 사전 선수 관계 순환 검사와 ready (#199). 손으로 만든 작은 그래프로, 손계산과 같은지 본다."""
 from concepts.prereq_check import Checked, break_cycles, cycle_edges, ready_concepts
 
 # 순환 없음: 순이익 → EPS, 주식 수 → EPS, EPS → PER

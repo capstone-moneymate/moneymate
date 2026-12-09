@@ -1,4 +1,4 @@
-"""개념 지도 ③ 같은 뜻 묶기. 실제 모델 없이 손으로 만든 유사도·벡터로 본다."""
+"""개념 사전 ③ 같은 뜻 묶기. 실제 모델 없이 손으로 만든 유사도·벡터로 본다."""
 import numpy as np
 
 from concepts import term_groups as tg

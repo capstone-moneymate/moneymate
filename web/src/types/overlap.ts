@@ -82,7 +82,7 @@ export interface ReasonEvidence {
 export interface StockReason {
   title: string
   body: string
-  /** 원인 → … → 결과 (B 의 개념 사전 경로) */
+  /** 원인 → … → 결과 (B 의 인과 사전 경로) */
   path: PathConcept[]
   /** 시작 개념이 커질 때 끝 개념이 받는 힘: up(▲ 올리는 힘) / down(▼ 누르는 힘) */
   direction: 'up' | 'down'

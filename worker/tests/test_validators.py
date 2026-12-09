@@ -37,7 +37,7 @@ def test_valid_quiz_passes(g):
 
 def test_wrong_direction(g):
     r = verify(powell(direction="up"), SOURCE, g)
-    assert r.errors == ["오르내림 방향이 개념 사전과 다름 (사전: 하락 압력, 퀴즈: 상승 압력)"]
+    assert r.errors == ["오르내림 방향이 인과 사전과 다름 (사전: 하락 압력, 퀴즈: 상승 압력)"]
 
 
 def test_change_flips_direction(g):
@@ -48,7 +48,7 @@ def test_change_flips_direction(g):
 
 def test_wrong_order(g):
     r = verify(powell(answer_order=["cut_expect", "pv", "rate_long", "growth"]), SOURCE, g)
-    assert len(r.errors) == 1 and r.errors[0].startswith("정답 순서가 개념 사전의 경로와 다름")
+    assert len(r.errors) == 1 and r.errors[0].startswith("정답 순서가 인과 사전의 경로와 다름")
 
 
 def test_quote_not_in_source(g):
@@ -79,12 +79,12 @@ def test_multiple_paths_pass_with_warning(g):
 def test_no_path(g):
     r = verify(powell(start_concept="growth", end_concept="cut_expect", answer_order=["growth", "cut_expect"]),
                SOURCE, g)
-    assert r.errors == ["개념 사전에 growth → cut_expect 경로가 없음"]
+    assert r.errors == ["인과 사전에 growth → cut_expect 경로가 없음"]
 
 
 def test_unknown_concept(g):
     r = verify(powell(answer_order=["cut_expect", "missing", "growth"]), SOURCE, g)
-    assert r.errors == ["개념 사전에 없는 개념: missing"]
+    assert r.errors == ["인과 사전에 없는 개념: missing"]
 
 
 def test_missing_and_bad_fields(g):
@@ -94,7 +94,7 @@ def test_missing_and_bad_fields(g):
 
 
 def test_seed_dictionary():
-    # 실제 개념 사전 (db/seeds): 인하 → 국채 금리 ▼ → 성장주 ▲
+    # 실제 인과 사전 (db/seeds): 인하 → 국채 금리 ▼ → 성장주 ▲
     quiz = {"start_concept": "rate_cut", "change": "up", "end_concept": "growth_valuation",
             "answer_order": ["rate_cut", "bond_yield", "growth_valuation"],
             "direction": "up", "evidence_quote": "기준금리를 0.25%p 인하했다"}

@@ -2,7 +2,7 @@
 
 # worker/concepts/loader.py
 
-- **한 줄 설명**: `db/seeds`의 개념 사전 CSV를 `concepts`, `causal_edges` 테이블에 넣어 DB를 CSV와 맞춘다.
+- **한 줄 설명**: `db/seeds`의 인과 사전 CSV를 `concepts`, `causal_edges` 테이블에 넣어 DB를 CSV와 맞춘다.
 - **입력**: `db/seeds/concepts.csv`, `causal_edges.csv`. 실행은 `cd worker && python -m concepts.loader`(결과만 출력, 되돌림), `--save`(DB에 반영).
 - **하는 일**: 먼저 사전을 검사한다(개념 id·연결 중복, 사전에 없는 개념, `force_dir` 오타, 순환. `graph.py`의 `build_graph`, `find_cycle`을 그대로 쓴다). 잘못되면 DB에 넣기 전에 `ValueError`로 멈춘다. 그다음 개념과 연결을 넣고, 이미 있으면 이름·별칭·방향·note를 CSV 값으로 덮어쓴다. `aliases`는 `;`로 나눠 `TEXT[]`로 넣는다. CSV에서 지운 연결은 DB에서도 지운다.
 - **출력**: 개념·연결 개수, 지운 연결, CSV에 없는데 DB에 남은 개념을 출력한다.

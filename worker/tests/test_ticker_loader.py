@@ -34,7 +34,7 @@ def test_ticker_format(ticker, market, ok):
 
 
 @pytest.mark.parametrize("body, message", [
-    ("hbm_price,MU,US,이유,https://a,draft\n", "개념 사전에 없는 개념: hbm_price"),   # 이름이 비슷해도 사전 id 가 아니면 거부
+    ("hbm_price,MU,US,이유,https://a,draft\n", "인과 사전에 없는 개념: hbm_price"),   # 이름이 비슷해도 사전 id 가 아니면 거부
     ("gpu_demand,NVDA,US,,https://a,draft\n", "reason 이 비었음"),
     ("gpu_demand,NVDA,US,이유,,draft\n", "source 는 https 링크"),
     ("gpu_demand,NVDA,US,이유,https://a,ok\n", "status 는"),
@@ -48,7 +48,7 @@ def test_read_mappings_rejects(tmp_path, body, message):
 def test_read_mappings_reports_every_problem_with_line(tmp_path):
     with pytest.raises(ValueError) as e:
         read_mappings(write(tmp_path, OK + "없음,nvda,US,이유,https://a,draft\n"))
-    assert "3줄 없음,nvda: 개념 사전에 없는 개념: 없음" in str(e.value)
+    assert "3줄 없음,nvda: 인과 사전에 없는 개념: 없음" in str(e.value)
     assert "3줄 없음,nvda: US 티커 형식이 아님: 'nvda'" in str(e.value)
 
 
@@ -88,7 +88,7 @@ def db_conn():
 
 
 def test_reapply_is_idempotent_on_real_db(db_conn):
-    apply_seeds(db_conn, read_seeds())   # FK 용 개념 사전 (같은 트랜잭션, 되돌림)
+    apply_seeds(db_conn, read_seeds())   # FK 용 인과 사전 (같은 트랜잭션, 되돌림)
     db_conn.execute("DELETE FROM concept_tickers")
     rows = read_mappings()
 

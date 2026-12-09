@@ -1,12 +1,12 @@
-"""개념 지도에 없는 새 용어를 요청으로 쌓는다 (사람1, #266). 탭 1 인과 사전 제안(concepts/proposals.py)과 같은 규칙:
-LLM 은 후보만 내고 지도는 사람이 검토 파일에서 정한 뒤 build_map → load_map 으로 바뀐다.
+"""개념 사전에 없는 새 용어를 요청으로 쌓는다 (사람1, #266). 탭 1 인과 사전 제안(concepts/proposals.py)과 같은 규칙:
+LLM 은 후보만 내고 개념 사전은 사람이 검토 파일에서 정한 뒤 build_map → load_map 으로 바뀐다.
 
-1. 새 용어 찾기 (코드, LLM 없음): 카드 "개념" 단계 용어(steps.content.terms)를 DB 지도 노드의 이름·별칭과 term_key 로
+1. 새 용어 찾기 (코드, LLM 없음): 카드 "개념" 단계 용어(steps.content.terms)를 DB 개념 사전 노드의 이름·별칭과 term_key 로
    맞춘다 (tutor.agent.card_targets 와 같은 규칙). 맞는 게 없으면 새 용어다. 검토 파일에 이미 있거나 이미 요청한 용어는 건너뛴다.
-2. 요청서 (Haiku, 같은 질문 2번): 지도의 같은 말(same_as), 뜻 한 문장, 먼저 알아야 할 지도 개념 0~2개.
-   same_as·선수 개념은 지도 이름 enum 이라 없는 이름을 지어낼 수 없다. 두 번의 same_as·선수 개념이 같을 때만 제안을 남긴다
+2. 요청서 (Haiku, 같은 질문 2번): 개념 사전의 같은 말(same_as), 뜻 한 문장, 먼저 알아야 할 개념 사전 개념 0~2개.
+   same_as·선수 개념은 개념 사전 이름 enum 이라 없는 이름을 지어낼 수 없다. 두 번의 same_as·선수 개념이 같을 때만 제안을 남긴다
    (다르면 agreed=false, 제안 없이 용어만 남긴다. 새 용어는 사람이 봐야 하니까).
-3. logs/concept_requests.jsonl 에 한 줄씩 더한다. 지도와 DB 는 고치지 않는다.
+3. logs/concept_requests.jsonl 에 한 줄씩 더한다. 개념 사전과 DB 는 고치지 않는다.
 4. --to-review: 쌓인 요청을 검토 파일에 빈칸 줄로 옮긴다. 같은 말 제안은 term_review.csv 에 same_as 를 채운 빈칸 줄
    (사람이 decision 에 same 을 적어야 합쳐진다), 선수 개념 제안은 prereq_review.csv 에 표 "2/2" 빈칸 줄
    (다른 LLM 연결처럼 사람이 drop 하지 않으면 build_map 이 넣는다). 카드 개념 단계 용어라 노드는 build_map 이 스스로 만든다.
@@ -29,8 +29,8 @@ TRIES = 2          # 같은 질문 횟수. 두 답의 same_as·선수 개념이 
 MAX_PREREQS = 2
 
 SYSTEM = "\n".join([
-    "너는 경제 초보자 학습 서비스의 개념 지도를 넓히는 도우미다. 뉴스 카드에 나온 용어 하나가 지도에 없어서 요청서를 쓴다.",
-    "- <map> 은 개념 지도에 이미 있는 이름 전체다.",
+    "너는 경제 초보자 학습 서비스의 개념 사전을 넓히는 도우미다. 뉴스 카드에 나온 용어 하나가 개념 사전에 없어서 요청서를 쓴다.",
+    "- <map> 은 개념 사전에 이미 있는 이름 전체다.",
     "- same_as: 용어가 <map> 의 한 이름과 같은 뜻이면(표기만 다르거나 같은 말) 그 이름, 아니면 빈 문자열. 더 넓거나 좁은 말은 같은 뜻이 아니다. 확실하지 않으면 비운다.",
     "- desc: 초보자용 한국어 한 문장 뜻풀이. 매수·매도 권유나 주가 예측은 쓰지 않는다.",
     f"- pre_1, pre_2: 이 용어를 이해하려면 먼저 알아야 하는 <map> 의 이름 (최대 {MAX_PREREQS}개, 없으면 빈 문자열). 같이 나올 뿐인 말은 고르지 않는다. 확실하지 않으면 비운다.",
@@ -39,7 +39,7 @@ SYSTEM = "\n".join([
 
 
 def schema(map_names: list[str]) -> dict:
-    """지도 이름은 enum 이라 지어낼 수 없다. 선수 개념은 목록 길이 제한이 안 돼서(structured outputs) 칸 2개로 받는다."""
+    """개념 사전 이름은 enum 이라 지어낼 수 없다. 선수 개념은 목록 길이 제한이 안 돼서(structured outputs) 칸 2개로 받는다."""
     name = {"type": "string", "enum": ["", *map_names]}
     return {"type": "object",
             "properties": {"same_as": name, "desc": {"type": "string"}, "pre_1": name, "pre_2": name},
@@ -47,7 +47,7 @@ def schema(map_names: list[str]) -> dict:
 
 
 def map_keys(conn) -> tuple[list[str], set[str]]:
-    """(지도 이름 목록, 이름·별칭 term_key 모음)."""
+    """(개념 사전 이름 목록, 이름·별칭 term_key 모음)."""
     rows = conn.execute("SELECT label, aliases FROM concept_nodes ORDER BY id").fetchall()
     keys = {k for lb, al in rows for k in (term_key(lb), *(term_key(a) for a in al or [])) if k}
     return [lb for lb, _ in rows], keys
@@ -60,7 +60,7 @@ def load_requests(path: Path = REQUEST_PATH) -> list[dict]:
 
 
 def new_terms(conn, card_ids: list[int], known: set[str], skip: set[str]) -> list[dict]:
-    """카드 개념 단계 용어 중 지도(known)에도 skip(검토 파일·요청)에도 없는 것. 같은 용어는 처음 나온 카드 하나만."""
+    """카드 개념 단계 용어 중 개념 사전(known)에도 skip(검토 파일·요청)에도 없는 것. 같은 용어는 처음 나온 카드 하나만."""
     out, seen = [], set(skip)
     for cid, content in conn.execute(
             "SELECT card_id, content FROM steps WHERE card_id = ANY(%s) AND kind = 'concept' ORDER BY card_id, id",
@@ -137,7 +137,7 @@ def to_review(requests: list[dict], term_path: Path = REVIEW_PATH, prereq_path: 
             for pre in s.get("prereqs") or []:
                 if (term_key(pre), term_key(r["term"])) not in have_p:
                     prereqs.append(PrereqRow(pre, r["term"], "", f"{TRIES}/{TRIES}",
-                                             f"요청 {r['requested_at'][:10]} 카드 {r['card_id']} (drop 하지 않으면 지도에 들어감)"))
+                                             f"요청 {r['requested_at'][:10]} 카드 {r['card_id']} (drop 하지 않으면 개념 사전에 들어감)"))
                     have_p.add((term_key(pre), term_key(r["term"])))
                     n_p += 1
     if n_t:
@@ -148,7 +148,7 @@ def to_review(requests: list[dict], term_path: Path = REVIEW_PATH, prereq_path: 
 
 
 def main() -> None:
-    p = argparse.ArgumentParser(description="개념 지도에 없는 새 용어를 요청으로 쌓기")
+    p = argparse.ArgumentParser(description="개념 사전에 없는 새 용어를 요청으로 쌓기")
     p.add_argument("--cards", type=int, nargs="*", help="이 카드들만")
     p.add_argument("--since", help="이 날짜(YYYY-MM-DD) 이후 카드 전부")
     p.add_argument("--to-review", action="store_true", help="쌓인 요청을 검토 파일 빈칸 줄로 옮기기 (LLM 없음)")

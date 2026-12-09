@@ -1,11 +1,11 @@
-"""검증기 최소 버전 (B). LLM이 만든 인과 순서 문제를 개념 사전 계산 결과(concepts/graph.py)와 원문에 대조한다.
+"""검증기 최소 버전 (B). LLM이 만든 인과 순서 문제를 인과 사전 계산 결과(concepts/graph.py)와 원문에 대조한다.
 통과 여부는 코드가 정하고, 실패 이유(errors)는 그대로 출제 단계에 돌려줘 다시 쓰게 한다.
 
 사용 예:
     from validate.validators import verify
     report = verify(quiz, source_text)
     report.passed     # True / False
-    report.errors     # ["오르내림 방향이 개념 사전과 다름 (사전: 하락 압력, 퀴즈: 상승 압력)", ...]
+    report.errors     # ["오르내림 방향이 인과 사전과 다름 (사전: 하락 압력, 퀴즈: 상승 압력)", ...]
     report.warnings   # 통과는 시키지만 사람이 확인할 것
 
 입력 형식 (임시. C의 출제 결과 형식과 맞출 것)
@@ -72,7 +72,7 @@ def _squash(text: str) -> str:
 
 
 def verify(quiz: dict, source_text: str, g: Graph | None = None, regime: str = NORMAL) -> Report:
-    """퀴즈 하나를 검사한다. g 를 주지 않으면 db/seeds 개념 사전을 쓴다.
+    """퀴즈 하나를 검사한다. g 를 주지 않으면 db/seeds 인과 사전을 쓴다.
     regime 은 그날 경기 국면(concepts/regime.py, #174). 경로·방향을 그 국면의 연결(조건부 연결 반영)로 본다.
     주지 않으면 평상시라 예전과 같다."""
     g = g or _default_graph()
@@ -92,13 +92,13 @@ def verify(quiz: dict, source_text: str, g: Graph | None = None, regime: str = N
     start, end, order = quiz.get("start_concept"), quiz.get("end_concept"), quiz.get("answer_order") or []
     unknown = sorted({c for c in [start, end, *order] if c and c not in g.out})
     if unknown:
-        r.errors.append(f"개념 사전에 없는 개념: {', '.join(unknown)}")
+        r.errors.append(f"인과 사전에 없는 개념: {', '.join(unknown)}")
     if not start or not end or unknown or quiz.get("change") not in (UP, DOWN):
         return r
 
     e = effect(g, start, end, quiz["change"], regime)
     if e.direction is None:
-        r.errors.append(f"개념 사전에 {start} → {end} 경로가 없음")
+        r.errors.append(f"인과 사전에 {start} → {end} 경로가 없음")
         return r
     if e.direction == AMBIGUOUS:
         r.errors.append(f"{start} → {end} 사이에 방향이 다른 경로가 함께 있어 순서 문제로 부적합")
@@ -108,13 +108,13 @@ def verify(quiz: dict, source_text: str, g: Graph | None = None, regime: str = N
         r.errors.append(f"정답 순서는 개념 {MIN_ORDER_LEN}개 이상이어야 함 (지금 {len(order)}개). "
                         f"find_concept_path 결과에서 개념 {MIN_ORDER_LEN}개 이상인 경로를 고르세요")
     if order not in paths:
-        r.errors.append("정답 순서가 개념 사전의 경로와 다름 (가능한 경로: "
+        r.errors.append("정답 순서가 인과 사전의 경로와 다름 (가능한 경로: "
                         + " / ".join(" → ".join(p) for p in paths) + ")")
     elif len(paths) > 1:
         r.warnings.append(f"{start} → {end} 경로가 {len(paths)}개라 원문 설명과 같은 경로인지 확인 필요")
 
     if e.direction != AMBIGUOUS and quiz.get("direction") in (UP, DOWN) and quiz["direction"] != e.direction:
-        r.errors.append(f"오르내림 방향이 개념 사전과 다름 (사전: {LABEL[e.direction]}, 퀴즈: {LABEL[quiz['direction']]})")
+        r.errors.append(f"오르내림 방향이 인과 사전과 다름 (사전: {LABEL[e.direction]}, 퀴즈: {LABEL[quiz['direction']]})")
     return r
 
 

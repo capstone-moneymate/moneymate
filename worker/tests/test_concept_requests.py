@@ -1,4 +1,4 @@
-"""concepts/concept_requests.py: 개념 지도에 없는 새 용어 요청 (#266). 실제 API 는 부르지 않는다 (ask 를 가짜로).
+"""concepts/concept_requests.py: 개념 사전에 없는 새 용어 요청 (#266). 실제 API 는 부르지 않는다 (ask 를 가짜로).
 new_terms·run 은 실제 PostgreSQL(009)에서 보고 끝에 rollback 한다. DB 가 없으면 건너뛴다."""
 import json
 import uuid

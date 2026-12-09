@@ -1,4 +1,4 @@
-"""개념 지도 전체 잇기·⑤ 저장. DB·실제 모델·실제 API 없이 가짜 임베딩과 가짜 답으로 본다."""
+"""개념 사전 전체 잇기·⑤ 저장. DB·실제 모델·실제 API 없이 가짜 임베딩과 가짜 답으로 본다."""
 import json
 
 import numpy as np
@@ -103,7 +103,7 @@ def test_tutor_reads_confusable_from_map():
 
 
 def test_prereq_review_drop_add_and_merge(monkeypatch):
-    # LLM 은 늘 "순이익 → 주당순이익". 검토 파일은 그걸 drop 하고 사람이 "주당순이익 → 당기순이익"을 add (지도용 가짜)
+    # LLM 은 늘 "순이익 → 주당순이익". 검토 파일은 그걸 drop 하고 사람이 "주당순이익 → 당기순이익"을 add (개념 사전용 가짜)
     monkeypatch.setattr(pv, "ask_once", lambda x, y: "first" if x.label == "순이익" else "second")
     rows = [pv.PrereqRow("순이익", "주당순이익", "drop", "4/4"), pv.PrereqRow("주당순이익", "당기순이익", "add")]
     r = bm.run(materials(), encode, threshold=0.97, prereq=True, prereq_review=rows)
@@ -155,7 +155,7 @@ def test_review_row_with_old_name_found_by_alias(monkeypatch):
 
 
 def test_main_with_prereq_and_one_node_still_saves(monkeypatch, tmp_path):
-    # 노드가 1개면 ④ 를 안 돌려 prereq_stats 가 None. 그래도 지도 파일은 저장한다 (#219 리뷰)
+    # 노드가 1개면 ④ 를 안 돌려 prereq_stats 가 None. 그래도 개념 사전 파일은 저장한다 (#219 리뷰)
     import db
     from contextlib import nullcontext
     monkeypatch.setattr(db, "get_conn", lambda: nullcontext(None))
@@ -201,7 +201,7 @@ def test_alias_rows_merge_to_highest_llm_votes_and_skip_same_node():
 
 
 def test_confusable_review_keeps_only_human_kept_pairs():
-    # 기준 0.97 이면 순이익·당기순이익(0.96)이 따로 남아 후보 쌍. 검토 파일이 비었으면 빈칸 줄만 생기고 지도에는 안 들어간다
+    # 기준 0.97 이면 순이익·당기순이익(0.96)이 따로 남아 후보 쌍. 검토 파일이 비었으면 빈칸 줄만 생기고 개념 사전에는 안 들어간다
     rows = []
     r = bm.run(materials(), encode, threshold=0.97, confusable_review=rows)
     assert rows == [tg_mod.ConfusableRow("순이익", "당기순이익", "0.960")] and r["confusable_review_new"] == 1

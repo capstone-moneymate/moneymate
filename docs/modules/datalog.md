@@ -2,9 +2,9 @@
 
 # worker/concepts/datalog.py, worker/concepts/rules.dl
 
-- **한 줄 설명**: 개념 사전의 판단 기준(영향·모호성·정답 경로)을 탐색 코드가 아니라 규칙 파일 `rules.dl`로 적고, 작은 Datalog 엔진이 사실(연결)에 규칙을 새 결론이 안 나올 때까지 적용한다(고정점).
+- **한 줄 설명**: 인과 사전의 판단 기준(영향·모호성·정답 경로)을 탐색 코드가 아니라 규칙 파일 `rules.dl`로 적고, 작은 Datalog 엔진이 사실(연결)에 규칙을 새 결론이 안 나올 때까지 적용한다(고정점).
 - **왜**: 교수님 피드백 "결국 if문 반복 아니냐"와 멘토님 제안(「교수님 설득을 위한 기술 방향 정리」 4-3). 정적 프로그램 분석이 Datalog로 분석 규칙을 쓰고 고정점까지 계산하는 것과 같은 방식이다. 정답 기준이 코드 밖(CSV 사실 + 규칙 3줄)에 있어 읽고 검토하고 고치기 쉽다.
-- **입력**: 규칙 글(`parse(text)`)과 사실 `{관계: {튜플}}`(`evaluate(program, facts)`). 개념 사전은 `graph.py`가 `causal_edges.csv`를 `edge(원인, 결과, ±1)`로 넣는다.
+- **입력**: 규칙 글(`parse(text)`)과 사실 `{관계: {튜플}}`(`evaluate(program, facts)`). 인과 사전은 `graph.py`가 `causal_edges.csv`를 `edge(원인, 결과, ±1)`로 넣는다.
 - **규칙 (`rules.dl`)**
   ```
   effect(X, Y, S) :- edge(X, Y, S).

@@ -51,7 +51,7 @@ CHECK_KINDS = ("칩 빈칸", "사례 분류")
 EXPLAIN_FIELDS = ("definition", "detail", "example")
 
 
-# --- 개념 지도 ---
+# --- 개념 사전 ---
 
 @dataclass
 class ConceptMap:
@@ -74,7 +74,7 @@ class ConceptMap:
 
     @classmethod
     def from_db(cls, conn) -> "ConceptMap":
-        """009·012 표에서 (concepts.load_map 이 넣은 지도). 헷갈리는 이웃은 사람이 keep 한 것만 들어 있다 (#228).
+        """009·012 표에서 (concepts.load_map 이 넣은 개념 사전). 헷갈리는 이웃은 사람이 keep 한 것만 들어 있다 (#228).
         설명은 복습과 같은 함수로 만든다 (tutor/material.py, #385).
         노드 순서는 id 순 (넣은 순서). 사람2의 update_causal 이 만든 탭 1 개념 노드도 함께 온다 (선수 관계는 없다)."""
         nodes = conn.execute("SELECT id, label, description, aliases FROM concept_nodes ORDER BY id").fetchall()
@@ -102,9 +102,9 @@ class ConceptMap:
 
 
 def card_targets(conn, card_id: int) -> list[str]:
-    """카드의 목표 개념: 그 카드 "개념" 단계의 용어(steps.content.terms)를 지도 노드 이름으로 (용어 순서).
+    """카드의 목표 개념: 그 카드 "개념" 단계의 용어(steps.content.terms)를 개념 사전 노드 이름으로 (용어 순서).
     concept_node_cards 는 쓰지 않는다: ② 가 카드 글에서 찾은 용어(종가는 카드 20장)까지 들어 있어 목표가 너무 많아진다.
-    용어는 노드 이름·별칭과 term_key(띄어쓰기·대소문자·괄호 무시)로 맞춘다. 지도에 없는 용어는 건너뛴다."""
+    용어는 노드 이름·별칭과 term_key(띄어쓰기·대소문자·괄호 무시)로 맞춘다. 개념 사전에 없는 용어는 건너뛴다."""
     by_key: dict[str, str] = {}
     for lb, aliases in conn.execute("SELECT label, aliases FROM concept_nodes ORDER BY id").fetchall():
         for k in (term_key(lb), *(term_key(a) for a in aliases or [])):

@@ -69,7 +69,7 @@ def test_build_graph_rejects_bad_input():
 
 
 def test_seed_dictionary():
-    # 실제 개념 사전 (db/seeds). 연결이 바뀌면 손계산도 다시 확인한다
+    # 실제 인과 사전 (db/seeds). 연결이 바뀌면 손계산도 다시 확인한다
     g = load_graph()
     assert len(g.names) == 29
     assert find_cycle(g) is None

@@ -1,4 +1,4 @@
-"""개념 지도 자동 생성 (사람1, docs/추가구현_계획.md 1-1). 퀴즈 앞 "개념" 단계 용어로 개념 노드와 선수 관계를 만든다.
+"""개념 사전 자동 생성 (사람1, docs/추가구현_계획.md 1-1). 퀴즈 앞 "개념" 단계 용어로 개념 노드와 선수 관계를 만든다.
 탭 1 인과 사전(concepts.csv, causal_edges.csv)과는 별개이고 그 사전은 고치지 않는다.
 
 단계 (이 파일은 ①②. ③ term_groups.py, ④ prereq_votes.py, 전체 실행·⑤ 저장은 build_map.py)
@@ -144,7 +144,7 @@ SYSTEM = "\n".join([
     "- term 은 글에 글자 그대로 나오는 표기로 쓴다. 글에 없는 말을 만들거나 바꿔 쓰지 않는다.",
     "- 초보자가 뜻을 배워야 하는 경제·금융 개념만 고른다 (예: 기준금리, 자사주 소각, 공급계약, 영업이익).",
     "- 고르지 않는 것: 회사·사람 이름, 숫자, 날짜, 업종 이름(반도체), 시간·상황을 말하는 일반 단어(마감, 장 마감, 발표, 시장 반응), 다른 말이 붙은 구절(공시일 종가).",
-    "- <map> 은 개념 지도에 이미 있는 용어 전체다. 글의 용어가 그중 하나와 같은 뜻이면(표기만 다르거나 '자기주식'과 '자사주'처럼 같은 말) same_as 에 <map> 의 이름을 그대로 쓴다. 새 개념이면 same_as 는 빈 문자열이다.",
+    "- <map> 은 개념 사전에 이미 있는 용어 전체다. 글의 용어가 그중 하나와 같은 뜻이면(표기만 다르거나 '자기주식'과 '자사주'처럼 같은 말) same_as 에 <map> 의 이름을 그대로 쓴다. 새 개념이면 same_as 는 빈 문자열이다.",
     "- 같은 뜻이 아니라 더 넓거나 좁은 말(소각 / 자사주 소각, 실적 / 영업이익)은 같은 뜻이 아니다. 확실하지 않으면 same_as 를 비운다.",
     "- <this_card> 의 용어는 이 카드에 이미 있으니 고르지 않는다.",
     f"- 최대 {MAX_EXTRACT}개. 고를 것이 없으면 빈 목록을 돌려준다. 억지로 채우지 않는다.",
@@ -154,7 +154,7 @@ SYSTEM = "\n".join([
 
 
 def extract_schema(map_names: list[str]) -> dict:
-    """same_as 는 지도에 있는 이름이나 빈 문자열만 (enum). 지도 밖 이름을 지어낼 수 없다."""
+    """same_as 는 개념 사전에 있는 이름이나 빈 문자열만 (enum). 개념 사전 밖 이름을 지어낼 수 없다."""
     item = {
         "type": "object",
         "properties": {"term": {"type": "string"},
@@ -196,8 +196,8 @@ def check_extracted(items: list[dict], texts: list[str], known_keys: set[str],
                     same_check: Callable[[str, str], bool] | None = None) -> tuple[list[dict], list[str]]:
     """LLM 이 뽑은 용어를 코드가 거른다. (남긴 것, 버린 이유) 를 돌려준다.
     남기는 조건: 비어 있지 않음, MAX_TERM_LEN 이하, 숫자만은 아님, 글에 글자 그대로 있음(띄어쓰기·대소문자 무시),
-    이 카드에 이미 있는 용어가 아님(같은 뜻이라고 한 지도 용어가 이 카드에 이미 있어도 뺀다), 금지 표현 없음. 상한 MAX_EXTRACT 개.
-    same_as 가 지도에 없는 이름이면 비운다 (스키마 enum 이 막지만 한 번 더).
+    이 카드에 이미 있는 용어가 아님(같은 뜻이라고 한 개념 사전 용어가 이 카드에 이미 있어도 뺀다), 금지 표현 없음. 상한 MAX_EXTRACT 개.
+    same_as 가 개념 사전에 없는 이름이면 비운다 (스키마 enum 이 막지만 한 번 더).
     same_as 가 이 카드의 용어를 가리켜도 same_check 가 거절하면 다른 용어라 남긴다 (LLM 의 잘못된 같은 뜻이
     후보까지 지우지 않게. 같은 뜻 거절 개수는 extract_terms 가 다시 확인하며 센다)."""
     text_keys = [squash(t) for t in texts]  # 괄호 안 글자도 글의 일부라 squash (term_key 는 괄호를 뺀다)
@@ -237,8 +237,8 @@ def check_extracted(items: list[dict], texts: list[str], known_keys: set[str],
 
 # --- ② 사람 검토 (2026-11-24 #203) ---
 # ② 는 LLM 이 실행할 때마다 다르게 고르고, 실제 카드에서 절반 가까이가 문장·구절("소각하면 주식 수가 줄어요",
-# "공시일 거래량")이었다. 그래서 ② 결과는 후보로만 두고, 사람이 term_review.csv 에 keep / drop 을 적은 것만 지도에 넣는다.
-# 결정은 파일에 남아서 다시 돌려도 유지되고, 지도에 넣는 단계(apply_review)는 LLM 없이 코드만 돌아 비용이 없다.
+# "공시일 거래량")이었다. 그래서 ② 결과는 후보로만 두고, 사람이 term_review.csv 에 keep / drop 을 적은 것만 개념 사전에 넣는다.
+# 결정은 파일에 남아서 다시 돌려도 유지되고, 개념 사전에 넣는 단계(apply_review)는 LLM 없이 코드만 돌아 비용이 없다.
 
 REVIEW_PATH = Path(__file__).with_name("term_review.csv")
 REVIEW_FIELDS = ["term", "decision", "same_as", "desc", "note"]
@@ -276,10 +276,10 @@ def cards_with(m: Materials, word: str) -> list[int]:
 
 
 def apply_review(m: Materials, rows: list[ReviewRow]) -> dict[str, int]:
-    """사람이 keep / same 으로 정한 ② 용어를 지도에 넣는다 (m 을 바꾼다). 여러 번 불러도 결과가 같다.
-    keep: 새 용어 (이미 있으면 카드만 더함). same: same_as 용어에 표기를 별칭으로 더함 (same_as 가 지도에 없으면 건너뜀).
+    """사람이 keep / same 으로 정한 ② 용어를 개념 사전에 넣는다 (m 을 바꾼다). 여러 번 불러도 결과가 같다.
+    keep: 새 용어 (이미 있으면 카드만 더함). same: same_as 용어에 표기를 별칭으로 더함 (same_as 가 개념 사전에 없으면 건너뜀).
     keep 줄을 모두 먼저 넣고 same 줄을 본다: 파일에서 same 줄이 그 대상 keep 줄보다 앞에 있어도 결과가 같게.
-    same 의 term 이 이미 지도에 있는 용어(카드 concept 단계 용어 등)면 그 용어를 same_as 쪽에 합친다: 따로 있던 용어는
+    same 의 term 이 이미 개념 사전에 있는 용어(카드 concept 단계 용어 등)면 그 용어를 same_as 쪽에 합친다: 따로 있던 용어는
     없어지고, 표기·다른 표기는 별칭으로, 카드는 합친다 (#262. "%p" → "지수 기여도(%p)").
     이름 바꾸기는 새 이름을 keep 하고 옛 용어를 same 으로 합친다 ("매출액 대비" → "매출액 대비 계약 비율")."""
     by_key = {term_key(t.term): t for t in m.terms}
@@ -297,7 +297,7 @@ def apply_review(m: Materials, rows: list[ReviewRow]) -> dict[str, int]:
                 stats["missing_target"] += 1
                 continue
             src = by_key.get(term_key(r.term))
-            if src is not None and src is not t:   # 지도에 따로 있던 용어: 합친다
+            if src is not None and src is not t:   # 개념 사전에 따로 있던 용어: 합친다
                 m.terms.remove(src)
                 for k, v in list(by_key.items()):   # src 를 가리키던 이름 전부 (연달아 합칠 때 A→B, B→C 뒤 D→A 도 C 로)
                     if v is src:
@@ -321,9 +321,9 @@ def extract_terms(m: Materials, card_ids: list[int] | None = None,
                   review: list[ReviewRow] | None = None) -> dict[str, int]:
     """② 카드뉴스 글이 있는 카드마다 용어를 더 뽑아 m.terms 에 넣는다 (m 을 바꾼다). 개수 요약을 돌려준다.
     - 글자가 같은 기존 용어(term_key 기준)면 새로 만들지 않고 그 용어의 card_ids 에 이 카드를 더한다 (linked)
-    - LLM 이 지도의 다른 용어와 같은 뜻이라고 하면(same_as) 그 용어에 이 카드를 더하고 표기를 variants 에 남긴다 (same_as)
-    - 그 밖은 새 용어 (added). 앞 카드에서 새로 생긴 용어도 다음 카드부터 지도 목록에 들어간다
-    same_check(표기, 지도 이름): LLM 의 "같은 뜻"을 한 번 더 확인한다. False 면 같은 뜻을 받아들이지 않고 새 용어로 둔다
+    - LLM 이 개념 사전의 다른 용어와 같은 뜻이라고 하면(same_as) 그 용어에 이 카드를 더하고 표기를 variants 에 남긴다 (same_as)
+    - 그 밖은 새 용어 (added). 앞 카드에서 새로 생긴 용어도 다음 카드부터 개념 사전 목록에 들어간다
+    same_check(표기, 개념 사전 이름): LLM 의 "같은 뜻"을 한 번 더 확인한다. False 면 같은 뜻을 받아들이지 않고 새 용어로 둔다
     (same_rejected). build_map 은 임베딩 유사도 SAME_AS_MIN 이상을 쓴다. 2026-11-24 실제 카드에서 LLM 이
     "자기주식 = 자사주 취득"(0.750, 가진 주식 / 사는 행동)이라고 잘못 답해서 넣었다
     review 를 주면 (build_map 은 항상 준다) 새 용어를 바로 넣지 않는다: 검토 파일에 없는 용어는 후보 줄(빈칸)로,
@@ -400,7 +400,7 @@ def save_materials(m: Materials, out_dir: Path = OUT_DIR) -> Path:
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="개념 지도 자동 생성")
+    parser = argparse.ArgumentParser(description="개념 사전 자동 생성")
     parser.add_argument("--save", action="store_true", help="logs/concept_map/ 에 결과 저장")
     parser.add_argument("--extract", action="store_true", help="② LLM 용어 뽑기까지 (비용 발생)")
     parser.add_argument("--limit", type=int, help="② 를 앞 N장 카드만 (시험용)")

@@ -1,11 +1,11 @@
 """1-5 교사 세 가지 (사람1, #238). 같은 가상 학습자·같은 퀴즈 은행·같은 BKT 로 가르친다.
 
-① fixed  고정 순서: 개념 지도 순서(선수 관계를 보지 않는다)대로 돌아가며 용어 뜻. BKT 를 보지 않는다
+① fixed  고정 순서: 개념 사전 순서(선수 관계를 보지 않는다)대로 돌아가며 용어 뜻. BKT 를 보지 않는다
 ② rules  규칙만: 배울 준비가 된(#199 ready) 개념 중 BKT 알 확률이 가장 낮은 것. 종류는 알 확률로 정한다
           (0.5 미만 용어 뜻 / 0.8 미만 사례 분류 / 그 이상 칩 빈칸). 목표 개념이 모두 0.95 를 넘으면 끝
-③ agent  튜터 에이전트(tutor.agent, Opus). 제거 실험: no_bkt(알 확률을 늘 처음 값으로 보여 줌), no_prereq(선수 관계 없는 지도).
+③ agent  튜터 에이전트(tutor.agent, Opus). 제거 실험: no_bkt(알 확률을 늘 처음 값으로 보여 줌), no_prereq(선수 관계 없는 개념 사전).
           확신은 본 비교에서 넘기지 않고(가정 없이 같은 정보로), 따로 잡음 0 / 0.4 로 넣어 효과를 본다 (eval.run 의 conf 설정)
-④ plain_llm  그냥 LLM (#319): 같은 모델에게 알 확률·개념 지도·규칙·코드 안전장치 없이 가르치게 한다 (아래 PLAIN_SYSTEM)
+④ plain_llm  그냥 LLM (#319): 같은 모델에게 알 확률·개념 사전·규칙·코드 안전장치 없이 가르치게 한다 (아래 PLAIN_SYSTEM)
 공정하게: 세 조건 모두 퀴즈 상한이 같고, 답한 뒤 해설을 보여 준다(학습자가 배울 기회). 틀리면 고정·규칙도 설명을 한 번 보여 준다
 (에이전트는 설명을 스스로 고른다). 학습자가 퀴즈를 맞혔는지·알게 됐는지는 숨긴 상태로 기록한다.
 """
@@ -120,7 +120,7 @@ def rules(scope, targets, edges, learner: Learner, draw, mastery, cap: int) -> E
             ep.finished_by = "all_known"
             return ep
         ready = [c for c in ready_concepts("sim", scope, edges, m) if m[c] < KNOW_P]
-        if not ready:   # 순환을 끊은 지도라 뿌리는 늘 준비됨. 그래도 없으면 범위에서 가장 낮은 것
+        if not ready:   # 순환을 끊은 개념 사전이라 뿌리는 늘 준비됨. 그래도 없으면 범위에서 가장 낮은 것
             ready = [c for c in scope if m[c] < KNOW_P]
         c = min(ready, key=lambda x: (m[x], scope.index(x)))
         q = None

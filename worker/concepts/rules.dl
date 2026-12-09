@@ -1,4 +1,4 @@
-% 개념 사전 추론 규칙 (B, #156). 엔진: concepts/datalog.py, 쓰는 곳: concepts/graph.py 의 effect()
+% 인과 사전 추론 규칙 (B, #156). 엔진: concepts/datalog.py, 쓰는 곳: concepts/graph.py 의 effect()
 %
 % 사실 edge(원인, 결과, 부호) 는 db/seeds/causal_edges.csv 의 한 줄이다.
 %   부호: 1 = 올리는 힘(up), -1 = 누르는 힘(down). "원인이 커지면 결과를 올린다 / 누른다"로 읽는다.
