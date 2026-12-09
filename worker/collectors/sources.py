@@ -351,7 +351,9 @@ def save_sources(conn, sources: list[Source]) -> int:
     FOMC 는 결정 다음 날 아침에 FRED 가 아직 안 바뀌어 금리 값이 비어 저장될 수 있어서,
     다음 날 같은 발표를 다시 수집하면 rate_before·rate_after·decision 이 채워지게 하려는 것이다.
     새 값이 이미 다 들어 있으면(@>) 쓰지 않는다.
+    이름을 바꾼 칸의 옛 이름(dart_numbers.RENAMED_KEYS)은 합칠 때 지운다. 옛 이름과 새 이름이 같이 남지 않게 (#391).
     """
+    from collectors.dart_numbers import RENAMED_KEYS
     n = 0
     with conn.cursor() as cur:
         for s in sources:
@@ -361,11 +363,12 @@ def save_sources(conn, sources: list[Source]) -> int:
                                          ticker, market, published_date, published_at, numbers)
                 VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
                 ON CONFLICT (source_type, source_key) DO UPDATE
-                    SET numbers = raw_sources.numbers || EXCLUDED.numbers
-                    WHERE NOT raw_sources.numbers @> EXCLUDED.numbers
+                    SET numbers = (raw_sources.numbers - %s::text[]) || EXCLUDED.numbers
+                    WHERE NOT raw_sources.numbers @> EXCLUDED.numbers OR raw_sources.numbers ?| %s::text[]
                 """,
                 (s.source_type, s.source_key, s.category, s.title, s.url, s.issuer_name,
-                 s.ticker, s.market, s.published_date, s.published_at, json.dumps(s.numbers)),
+                 s.ticker, s.market, s.published_date, s.published_at, json.dumps(s.numbers),
+                 RENAMED_KEYS, RENAMED_KEYS),
             )
             n += cur.rowcount
     return n

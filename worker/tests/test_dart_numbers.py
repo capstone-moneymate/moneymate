@@ -245,3 +245,16 @@ def test_fetch_document_error_payload(monkeypatch):
     monkeypatch.setattr(dn.requests, "get", lambda *a, **k: Res())
     with pytest.raises(RuntimeError):
         dn.fetch_document("x", "key")
+
+
+def test_capex_ratio_key_names_what_is_compared():
+    # 2026-12-08 디에이피 공시: 228억 ÷ 113.7억 = 200.49%. 칸 이름에 분자(투자금액)를 넣는다
+    doc = _doc(
+        ["1. 투자구분", "신규시설투자"],
+        ["2. 투자내역", "투자금액(원)", "22,800,000,000"],
+        ["자기자본(원)", "11,372,251,500"],
+        ["자기자본대비(%)", "200.49"],
+    )
+    n = parse_numbers("capex", "테스트 신규시설투자등", doc)
+    assert n["투자금액 자기자본대비(%)"] == 200.49
+    assert "자기자본대비(%)" not in n
