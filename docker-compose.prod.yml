@@ -6,6 +6,9 @@ services:
   db:
     # 배포에서는 DB 포트를 밖에 열지 않는다
     ports: !reset []
+    # 시연 때 여러 명이 동시에 쓰면 기본 상한 100개를 넘을 수 있다.
+    # judge 가 호출마다 연결을 새로 열고, 미리 돌리기가 학생당 스레드를 4~8개 띄운다
+    command: ["postgres", "-c", "max_connections=300"]
 
   judge:
     ports: !reset []
