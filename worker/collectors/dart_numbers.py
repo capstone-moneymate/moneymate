@@ -252,6 +252,11 @@ def cancel_numbers(kv: dict[str, str]) -> dict:
     return out
 
 
+# 이름을 바꾼 칸의 옛 이름 (2026-12-09 #391). 같은 공시를 다시 수집하면 save_sources 가 이 칸을 지우고 새 칸만 남긴다.
+# 이미 저장된 줄은 배포 뒤 한 번 이름을 바꿔 둔다 (docs/modules/dart_numbers.md 의 SQL)
+RENAMED_KEYS = ["자기자본대비(%)"]
+
+
 def capex_numbers(kv: dict[str, str]) -> dict:
     out: dict = {}
     _put(out, "투자대상", short(kv.get("투자대상")))
