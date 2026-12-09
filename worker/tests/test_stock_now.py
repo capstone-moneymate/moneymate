@@ -67,7 +67,7 @@ def test_trim_numbers_keeps_rates_and_directions_first():
                              "영업이익 전년동기대비 방향", "당기순이익 전년동기대비 방향"]
     assert "영업이익 전기대비(%)" not in out and "매출액 전기대비 방향" not in out  # 전기대비는 맨 뒤라 잘림
     # 시설투자·공급계약 비율도 앞으로
-    assert list(sn.trim_numbers({"투자목적": "증설", "투자금액(원)": 1, "자기자본대비(%)": 18.3}))[0] == "자기자본대비(%)"
+    assert list(sn.trim_numbers({"투자목적": "증설", "투자금액(원)": 1, "투자금액 자기자본대비(%)": 18.3}))[0] == "투자금액 자기자본대비(%)"
     assert sn.trim_numbers(None) == {}
 
 
