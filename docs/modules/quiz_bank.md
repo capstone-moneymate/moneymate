@@ -4,7 +4,7 @@
 
 - **한 줄 설명:** 튜터가 퀴즈를 낼 때마다 LLM 으로 새로 만들지 않고, 미리 만들어 둔 문제를 꺼내 쓴다. 퀴즈마다 기다리던 시간 중 출제 + 내용 검사(약 6초)를 없앤다.
 - **왜 괜찮은가:** 출제 호출(`quiz.build_user`)은 사용자 정보를 받지 않는다(종류·개념·설명·쌍/용어만). 그래서 미리 만들어도 문제 문장은 같다. 어떤 개념을 어떤 종류로 물을지, 설명할지, 끝낼지는 그대로 튜터(Opus)가 정한다. 튜터의 규칙 글과 도구는 바꾸지 않았다.
-- **입력:** `quiz_bank` 표(013), `concept_answers.bank_quiz_id`(013), 세션(`tutor.agent.Session`)의 사용자·개념 지도·목표 개념. 꺼내는 자리는 `Session.quiz_maker` 이고 `tutor/api.py` 의 `new_session` 이 `BankQuizMaker(_connect)` 를 넣는다.
+- **입력:** `quiz_bank` 표(013), `concept_answers.bank_quiz_id`(013), 세션(`tutor.agent.Session`)의 사용자·개념 사전·목표 개념. 꺼내는 자리는 `Session.quiz_maker` 이고 `tutor/api.py` 의 `new_session` 이 `BankQuizMaker(_connect)` 를 넣는다.
 - **하는 일 (꺼내기):** 열쇠는 (개념, 종류, variant). variant 는 헷갈리는 쌍의 pair, 짝 맞추기의 terms 를 JSON 글자로 쓴 것이다. 짝 맞추기는 카드의 목표 개념에 따라 용어가 달라져서 개념·종류만으로 찾지 않는다(`agent.quiz_spec`, `make_quiz` 와 같은 규칙). `active` 이고, 만들 때의 개념 설명 해시가 지금 설명과 같고, 그 사용자가 아직 안 푼 문제(`concept_answers.bank_quiz_id`, source 가 tutor 든 review 든) 중에서 무작위로 하나를 낸다. 꺼낼 때마다 `quiz.shuffle` 로 보기·칩·사례 순서를 다시 섞는다. 예전 사례 4개짜리 사례 분류는 섞기 전에 `quiz.fit_cases` 가 두 바구니가 모두 남게 하나를 빼 3개로 줄인다(#323. 해설에 뺀 사례 얘기가 남을 수 있다). 사례에 결론이 들어 있는 예전 사례 분류(`quiz.answer_in_case`)는 꺼내지 않는다(#324. 2026-12-02 로컬 은행 34문제 중 0개가 걸림). `reviewed = false` 인 문제도 낸다. 문제를 막는 것은 `active = false` 뿐이다.
 - **하는 일 (없을 때):** 안 푼 문제가 없으면 지금처럼 `quiz.generate` 로 새로 만들어 내고, 그 문제를 은행에 넣는다(`reviewed = false`). 은행에 못 넣어도 퀴즈는 나간다.
 - **하는 일 (뒤에서 채우기):** 마지막 안 푼 문제를 꺼냈거나 새로 만들어 냈으면, 뒤에서(스레드) 문제 하나를 더 만들어 채운다. 같은 열쇠는 한 번에 하나만 채우고(`_FILLING`), 실패해도 세션에는 영향이 없다(경고 로그만).

@@ -93,7 +93,7 @@ def key_for(s, concept: str, kind: str) -> Key:
 def _node_id(conn, concept: str) -> int:
     row = conn.execute("SELECT id FROM concept_nodes WHERE label = %s", (concept,)).fetchone()
     if row is None:
-        raise qz.QuizError(f"지도에 없는 개념이에요: {concept}")
+        raise qz.QuizError(f"개념 사전에 없는 개념이에요: {concept}")
     return row[0]
 
 

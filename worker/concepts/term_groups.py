@@ -1,4 +1,4 @@
-"""개념 지도 ③ 같은 뜻 묶기 (사람1, #198). 로컬 임베딩으로 "EPS" 와 "주당순이익" 을 한 개념 노드로 묶는다.
+"""개념 사전 ③ 같은 뜻 묶기 (사람1, #198). 로컬 임베딩으로 "EPS" 와 "주당순이익" 을 한 개념 노드로 묶는다.
 
 방법
 - 용어마다 임베딩 벡터를 만들고 (정규화해서 내적 = 코사인 유사도), 유사도가 기준값 이상인 것끼리 묶는다
@@ -38,7 +38,7 @@ MODELS = {
 DEFAULT_MODEL = "nlpai-lab/KURE-v1"
 DEFAULT_THRESHOLD = 0.90
 # 헷갈리는 쌍: 묶기에는 모자라지만 가까운 개념. 위 5쌍(0.725~0.860)이 바로 학습자가 헷갈리기 쉬운 쌍이라,
-# 튜터의 "헷갈리는 쌍" 퀴즈 재료로 쓴다 (계획 1-3 "쌍은 개념 지도에서 임베딩이 가까운 개념끼리 자동으로")
+# 튜터의 "헷갈리는 쌍" 퀴즈 재료로 쓴다 (계획 1-3 "쌍은 개념 사전에서 임베딩이 가까운 개념끼리 자동으로")
 CONFUSABLE_LOW = 0.70
 
 
@@ -143,7 +143,7 @@ def confusable_pairs(nodes: list[ConceptNode], groups: list[list[int]], sim: np.
 def confusable_candidates(nodes: list[ConceptNode], groups: list[list[int]], sim: np.ndarray,
                           low: float = CONFUSABLE_LOW, top: int = 3) -> list[tuple[int, int, float]]:
     """헷갈리는 이웃 후보 쌍 (a, b, 유사도), a < b, 유사도 높은 순. confusable_pairs 와 같은 기준으로
-    어느 한쪽의 가까운 top 개에 드는 쌍만. 사람 검토(confusable_review.csv)를 거쳐 지도에 들어간다 (#228)."""
+    어느 한쪽의 가까운 top 개에 드는 쌍만. 사람 검토(confusable_review.csv)를 거쳐 개념 사전에 들어간다 (#228)."""
     near: dict[int, list[tuple[float, int]]] = {}
     score = {}
     for a, b in combinations(range(len(groups)), 2):
@@ -170,7 +170,7 @@ def name_index(nodes: list[ConceptNode]) -> dict[str, int]:
 
 # --- 헷갈리는 이웃 사람 검토 (#228) ---
 # 임베딩만으로는 글자 모양이 비슷한 엉뚱한 쌍(매출액 ↔ 시가총액, 거래량 ↔ 매출액)이 섞인다. 복습 문제·튜터의 "헷갈리는 쌍"
-# 퀴즈에 그대로 쓰면 이상한 문제가 나와서, 사람이 keep 한 쌍만 지도에 넣는다. 빈칸(아직 안 봄)은 넣지 않는다
+# 퀴즈에 그대로 쓰면 이상한 문제가 나와서, 사람이 keep 한 쌍만 개념 사전에 넣는다. 빈칸(아직 안 봄)은 넣지 않는다
 # (선수 관계와 다르다: 선수 관계는 다수결을 거쳤지만 이웃은 임베딩 하나뿐이다).
 # 쌍은 순서 없이 한 줄이고, keep 이면 양쪽 방향 모두 헷갈리는 이웃이 된다.
 
@@ -183,7 +183,7 @@ class ConfusableRow:
     a: str
     b: str
     sim: str = ""        # 임베딩 유사도. 사람이 직접 더한 줄은 빈칸이어도 된다
-    decision: str = ""   # keep / drop / 빈칸: 아직 안 봄 (지도에 안 넣음)
+    decision: str = ""   # keep / drop / 빈칸: 아직 안 봄 (개념 사전에 안 넣음)
     note: str = ""
 
 
@@ -219,7 +219,7 @@ def merge_confusable(rows: list[ConfusableRow], nodes: list[ConceptNode],
 
 def reviewed_confusable(rows: list[ConfusableRow], nodes: list[ConceptNode]
                         ) -> tuple[list[tuple[int, int, float | None]], list[ConfusableRow]]:
-    """keep 한 쌍 (a, b, 유사도) 와 지도에 없는 이름이 있는 keep 줄. 같은 쌍이 여러 줄이면 drop 이 하나라도 있으면 뺀다."""
+    """keep 한 쌍 (a, b, 유사도) 와 개념 사전에 없는 이름이 있는 keep 줄. 같은 쌍이 여러 줄이면 drop 이 하나라도 있으면 뺀다."""
     idx = name_index(nodes)
     by_pair: dict[frozenset, list[ConfusableRow]] = {}
     missing = []

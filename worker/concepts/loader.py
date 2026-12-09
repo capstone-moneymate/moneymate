@@ -1,4 +1,4 @@
-"""개념 사전 적재 (B). db/seeds 의 concepts.csv, causal_edges.csv 를 concepts, causal_edges 테이블에 넣는다.
+"""인과 사전 적재 (B). db/seeds 의 concepts.csv, causal_edges.csv 를 concepts, causal_edges 테이블에 넣는다.
 
 실행 (worker/ 에서):
     python -m concepts.loader          # 적재해 보고 결과만 출력 (되돌림)
@@ -83,7 +83,7 @@ def apply_seeds(conn, seeds: Seeds) -> dict[str, list]:
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="개념 사전 CSV 를 DB 에 적재")
+    parser = argparse.ArgumentParser(description="인과 사전 CSV 를 DB 에 적재")
     parser.add_argument("--save", action="store_true", help="DB 에 반영 (없으면 적재 후 되돌림)")
     args = parser.parse_args(argv)
     seeds = read_seeds()

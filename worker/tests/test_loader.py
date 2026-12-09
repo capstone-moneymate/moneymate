@@ -27,7 +27,7 @@ def test_read_seeds(tmp_path):
 @pytest.mark.parametrize("concepts, edges, message", [
     (CONCEPTS + "a,또,금리,event,\n", EDGES, "개념 id 가 중복됨: a"),
     (CONCEPTS, EDGES + "a,b,down,다시\n", "연결이 중복됨: a -> b"),
-    (CONCEPTS, EDGES + "a,없음,up,\n", "개념 사전에 없는 개념: 없음"),
+    (CONCEPTS, EDGES + "a,없음,up,\n", "인과 사전에 없는 개념: 없음"),
     (CONCEPTS, EDGES + "b,a,sideways,\n", "force_dir"),
     (CONCEPTS, EDGES + "b,a,up,\n", "순환"),
 ])

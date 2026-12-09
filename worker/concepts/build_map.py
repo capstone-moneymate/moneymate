@@ -1,8 +1,8 @@
-"""개념 지도 한 번에 만들기 (사람1, #198). ① 재료 → ② 용어 뽑기 → ③ 같은 뜻 묶기 → ④ 선수 관계 다수결 → ⑤ 저장.
+"""개념 사전 한 번에 만들기 (사람1, #198). ① 재료 → ② 용어 뽑기 → ③ 같은 뜻 묶기 → ④ 선수 관계 다수결 → ⑤ 저장.
 각 단계 코드는 concept_map.py (①②), term_groups.py (③), prereq_votes.py (④) 에 있고, 여기서는 잇기만 한다.
 
-사람 검토 파일 (Git 에 올림. 지도의 정답지): concepts/term_review.csv (②), concepts/prereq_review.csv (④),
-concepts/confusable_review.csv (헷갈리는 이웃, keep 한 쌍만 지도에).
+사람 검토 파일 (Git 에 올림. 개념 사전의 정답지): concepts/term_review.csv (②), concepts/prereq_review.csv (④),
+concepts/confusable_review.csv (헷갈리는 이웃, keep 한 쌍만 개념 사전에).
 LLM 을 다시 돌리면 새 결과만 빈칸 줄로 더해지고, 사람이 decision 을 채운다 (#203).
 
 ⑤ 저장: 파일로 남긴다 (logs/ 라 Git 에 안 올라감). DB(009 테이블)에는 python -m concepts.load_map 이 넣는다.
@@ -11,7 +11,7 @@ LLM 을 다시 돌리면 새 결과만 빈칸 줄로 더해지고, 사람이 dec
     logs/concept_map/prereq_review.tsv  선수 관계와 순환으로 뺀 연결
 
 실행 (worker/ 에서, ③ 은 pip install -e ".[embed]" 필요):
-    python -m concepts.build_map                       # LLM 호출 없음, 비용 0. ①③ + 두 검토 파일로 같은 지도
+    python -m concepts.build_map                       # LLM 호출 없음, 비용 0. ①③ + 두 검토 파일로 같은 개념 사전
     python -m concepts.build_map --extract --prereq    # ②④ 를 다시 돌림 (Haiku 비용 발생)
     python -m concepts.build_map --prereq --max-pairs 20   # ④ 를 20쌍만 시험
 """
@@ -107,7 +107,7 @@ def run(m: Materials, encode: tg.Encoder, *, threshold: float = tg.DEFAULT_THRES
         "prereqs": [{"pre_id": node_id(e.pre), "post_id": node_id(e.post), "votes": e.votes, "total": e.total}
                     for e in edges],
         "prereqs_removed_for_cycles": removed,
-        "prereq_review_missing": missing,  # 검토 파일에 있지만 지금 지도에 없는 이름 (용어가 바뀌었을 때 확인)
+        "prereq_review_missing": missing,  # 검토 파일에 있지만 지금 개념 사전에 없는 이름 (용어가 바뀌었을 때 확인)
         "prereq_review_conflicts": [{"pre": a, "post": b} for a, b in conflicts],  # 같은 쌍에 drop 과 keep/add (뺐음)
         "confusable": confusable,  # 튜터의 "헷갈리는 쌍" 퀴즈 재료 (대표 이름 → 가까운 대표 이름들)
         # 사람이 keep 한 헷갈리는 쌍 (유사도 포함). load_map 이 concept_confusable 에 넣는다. 검토 파일을 안 썼으면 None
@@ -140,7 +140,7 @@ def save(result: dict, out_dir: Path = OUT_DIR) -> tuple[Path, Path]:
 def summary(result: dict) -> str:
     """완료 기준 로그: 몇 개가 만들어졌는지."""
     c, s = result["counts"], result["prereq_stats"]
-    text = (f"개념 지도: 용어 {c['terms']}개 (② 에서 {c['terms_from_source']}개) → 노드 {c['nodes']}개 "
+    text = (f"개념 사전: 용어 {c['terms']}개 (② 에서 {c['terms_from_source']}개) → 노드 {c['nodes']}개 "
             f"(두 용어 이상 묶임 {c['merged_nodes']}개), 선수 관계 {c['prereqs']}개, "
             f"헷갈리는 이웃이 있는 노드 {c['confusable_nodes']}개")
     if s:
@@ -149,7 +149,7 @@ def summary(result: dict) -> str:
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="개념 지도 한 번에 만들기")
+    parser = argparse.ArgumentParser(description="개념 사전 한 번에 만들기")
     parser.add_argument("--extract", action="store_true", help="② LLM 용어 뽑기 (비용 발생)")
     parser.add_argument("--prereq", action="store_true", help="④ 선수 관계 다수결 (비용 발생)")
     parser.add_argument("--max-pairs", type=int, default=pv.MAX_PAIRS, help="④ 후보 쌍 상한")
@@ -190,7 +190,7 @@ def main() -> None:
               f"(keep / drop 을 적어 주세요)")
     decided = sum(1 for r in prereq_review if r.decision)
     print(f"④ 검토 반영: {len(prereq_review)}줄 중 사람이 정한 것 {decided}개, "
-          f"지도에 없는 이름 {len(result['prereq_review_missing'])}개, "
+          f"개념 사전에 없는 이름 {len(result['prereq_review_missing'])}개, "
           f"drop 과 keep 이 엇갈린 쌍 {len(result['prereq_review_conflicts'])}개 ({pv.PREREQ_REVIEW_PATH.name})")
     main_path, review_path = save(result)
     print(summary(result))

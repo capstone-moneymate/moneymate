@@ -2,7 +2,7 @@
 
 # worker/concepts/graph.py
 
-- **한 줄 설명**: 개념 사전을 부호 있는 방향 그래프로 읽고, 시작 개념에서 결과 개념까지의 경로·최종 방향(상승 압력 / 하락 압력)·모호성을 코드가 계산한다.
+- **한 줄 설명**: 인과 사전을 부호 있는 방향 그래프로 읽고, 시작 개념에서 결과 개념까지의 경로·최종 방향(상승 압력 / 하락 압력)·모호성을 코드가 계산한다.
 - **입력**: `db/seeds/concepts.csv`, `causal_edges.csv` (`load_graph()`). 테스트나 다른 사전은 `build_graph(names, edges)`로 직접 만든다. CLI는 `--from`, `--to`, `--change up|down`.
 - **규칙 엔진으로 바꿈 (2026-11-18, #156)**: 방향과 모호성은 이제 규칙 파일 `concepts/rules.dl`을 Datalog 엔진(`concepts/datalog.py`, datalog.md)으로 고정점까지 계산한 결론이다. 연결은 사실 `edge(원인, 결과, 부호)`로 넣는다. 퀴즈 정답 순서(`signed_paths`)도 2026-11-19(#170)부터 규칙 `step`(경로 위에 있는 연결)의 결론을 이어 붙여 만든다(탐색 코드 없음, datalog.md). `effect()`가 매번 엔진 결론과 경로 부호가 같은지 확인해 다르면 `RuntimeError`를 낸다(사전에 순환이 생긴 경우 등). `ambiguous_pairs()`는 규칙 `ambiguous(X, Y)`의 결론을 그대로 쓴다. 호출하는 쪽(validators·tools·reasons·proposals)은 바뀌지 않는다. 실제 사전(개념 29개, 연결 24개)은 5회차에 고정점, 영향 결론 43개, 모호한 쌍 0개.
 - **국면 (2026-11-18, #158)**: `load_graph()`가 `db/seeds/cond_edges.csv`도 읽어 `Graph.cond`에 둔다. `effect(g, start, end, change, regime="normal")`, `signed_paths(..., regime)`, `ambiguous_pairs(g, regime)`. 국면을 주면 `regime_out()`이 그 국면의 연결(조건부 연결이 기본 연결을 대신)을 만들어 경로를 찾고, 엔진의 `effect_r`·`ambiguous_r`와 같은지 확인한다. 국면을 안 주면 예전과 같다. CLI는 `--regime recession`.

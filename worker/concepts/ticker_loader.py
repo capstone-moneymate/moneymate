@@ -37,7 +37,7 @@ class Mapping:
 
 
 def concept_ids(seeds_dir: Path = SEEDS) -> set[str]:
-    """B 의 개념 사전(concepts.csv)에 있는 id."""
+    """B 의 인과 사전(concepts.csv)에 있는 id."""
     with open(seeds_dir / "concepts.csv", encoding="utf-8", newline="") as f:
         return {r["id"] for r in csv.DictReader(f)}
 
@@ -46,7 +46,7 @@ def check_row(m: Mapping, known: set[str]) -> list[str]:
     """한 줄의 문제를 모두 돌려준다. 비어 있으면 통과."""
     problems = []
     if m.concept_id not in known:
-        problems.append(f"개념 사전에 없는 개념: {m.concept_id}")
+        problems.append(f"인과 사전에 없는 개념: {m.concept_id}")
     if m.market not in MARKETS:
         problems.append(f"market 은 {MARKETS} 중 하나: {m.market!r}")
     elif not TICKER_FORMAT[m.market].fullmatch(m.ticker):
@@ -88,7 +88,7 @@ def apply_mappings(conn, rows: list[Mapping]) -> dict[str, list]:
         missing = sorted({m.concept_id for m in rows} - {c for (c,) in cur.fetchall()})
         if missing:  # FK 오류 대신 할 일을 알려 준다
             raise ValueError(f"DB concepts 에 없는 개념: {', '.join(missing)}. "
-                             "먼저 python -m concepts.loader --save 로 개념 사전을 적재하세요")
+                             "먼저 python -m concepts.loader --save 로 인과 사전을 적재하세요")
         for m in rows:
             cur.execute(
                 """INSERT INTO concept_tickers (concept_id, ticker, market, reason, source, status)

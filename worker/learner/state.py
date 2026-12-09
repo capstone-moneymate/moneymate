@@ -37,7 +37,7 @@ class NewP(float):
 
 
 def get_mastery(conn, user_id: str, params: bkt.Params = bkt.DEFAULT) -> dict[str, float]:
-    """개념 지도의 모든 개념에 대한 알 확률. 아직 안 풀어 본 개념은 처음 값(p_init)이다."""
+    """개념 사전의 모든 개념에 대한 알 확률. 아직 안 풀어 본 개념은 처음 값(p_init)이다."""
     rows = conn.execute(
         """SELECT n.label, COALESCE(s.p_know, %s)
              FROM concept_nodes n

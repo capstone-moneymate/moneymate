@@ -134,7 +134,7 @@ def _out(sid: str, e: _Entry, all_events: bool = False) -> TutorOut:
 
 
 def new_session(user_id: str, card_id: int) -> ag.Session:
-    """카드의 지도·목표 개념·제목을 DB 에서 읽어 세션을 만든다 (모델은 아직 부르지 않는다)."""
+    """카드의 개념 사전·목표 개념·제목을 DB 에서 읽어 세션을 만든다 (모델은 아직 부르지 않는다)."""
     with _connect() as conn:
         cmap = ag.ConceptMap.from_db(conn)
         targets = ag.card_targets(conn, card_id)
@@ -154,7 +154,7 @@ def start(req: StartIn) -> TutorOut:
     with _STORE_LOCK:
         _prune(e.touched)
         SESSIONS[sid] = e
-    if not s.targets:   # 개념 단계 용어가 지도에 없는 카드: 모델을 부르지 않고 바로 본 문제로
+    if not s.targets:   # 개념 단계 용어가 개념 사전에 없는 카드: 모델을 부르지 않고 바로 본 문제로
         s.status, s.finished_by = "done", "no_targets"
         s.events.append({"type": "done", "by": "no_targets"})
         return _out(sid, e)

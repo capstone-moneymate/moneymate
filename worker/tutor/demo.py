@@ -1,14 +1,14 @@
 """튜터 에이전트 시연 (사람1, #201 완료 기준): 지식 상태가 다른 가상 학습자 2명에게 서로 다른 순서를 고르는지 본다.
 실제 Opus(튜터)·Haiku(퀴즈 출제)를 부른다 (비용 발생, 한 번에 약 $0.1~0.3).
 
-실행 (worker/ 에서): python -m tutor.demo              # 손 예시 지도 + 가짜 숙련도 (DB 없음)
-                     python -m tutor.demo --card 17    # 실제 DB 지도·카드 + 진짜 BKT (#230). 끝에 모두 되돌린다
+실행 (worker/ 에서): python -m tutor.demo              # 손 예시 개념 사전 + 가짜 숙련도 (DB 없음)
+                     python -m tutor.demo --card 17    # 실제 DB 개념 사전·카드 + 진짜 BKT (#230). 끝에 모두 되돌린다
 결과: 화면 + logs/tutor_demo.json
 
 가상 학습자는 1-5 평가 전 단계의 간단한 규칙이다 (LLM 학습자가 아니다):
 - 진짜로 아는 개념 → 정답, 확신해요 / 잘못 아는 개념 → 오답, 확신해요 / 모르는 개념 → 찍기(guess_p 확률로 정답), 애매해요
 - explain 으로 설명을 들은 개념은 그 뒤로 안다 (잘못 알던 것도 고쳐진다)
-기본 개념 지도는 작은 손 예시다. --card 는 실제 DB 지도(#224)와 진짜 BKT(#230)를 쓴다.
+기본 개념 사전은 작은 손 예시다. --card 는 실제 DB 개념 사전(#224)와 진짜 BKT(#230)를 쓴다.
 """
 import argparse
 import json
@@ -91,7 +91,7 @@ def play(s: ag.Session, learner: Learner, rng: random.Random) -> ag.Session:
 
 
 def run_db(card_id: int, seed: int = 0) -> list[dict]:
-    """실제 DB 의 지도·카드로, 처음 배우는 학습자와 다 아는 학습자 두 명. 임시 사용자를 만들고 끝에 모두 되돌린다
+    """실제 DB 의 개념 사전·카드로, 처음 배우는 학습자와 다 아는 학습자 두 명. 임시 사용자를 만들고 끝에 모두 되돌린다
     (concept_answers·user_concept_state 에 남기지 않는다. 비용 기록 llm_cost_log 는 llm_client 가 따로 남긴다)."""
     from db import get_conn
 

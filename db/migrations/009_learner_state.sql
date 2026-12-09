@@ -1,7 +1,7 @@
 -- 머니메이트 009_learner_state.sql  (사람2, docs/추가구현_계획.md 2-1)
--- SW 차별점 추가 구현용 스키마: 답 기록 확장 + 개념 지도 + 학습자 상태.
+-- SW 차별점 추가 구현용 스키마: 답 기록 확장 + 개념 사전 + 학습자 상태.
 --   1. user_answers  확신·응답 시간·답 변경 횟수·몇 번째 시도
---   2. concept_nodes / concept_node_cards / concept_prereq  사람1의 개념 지도 (logs/concept_map/concept_map.json 을 넣는 곳)
+--   2. concept_nodes / concept_node_cards / concept_prereq  사람1의 개념 사전 (logs/concept_map/concept_map.json 을 넣는 곳)
 --   3. user_concept_state  사용자 × 개념의 알 확률(BKT)과 복습 일정(FSRS)
 --   4. concept_answers  steps 에 없는 개념 퀴즈(튜터 진단, 복습)의 답 기록
 -- 기존 user_concepts(correct, total)는 지우지 않는다. 새 상태가 안정되면 정리한다.
@@ -24,7 +24,7 @@ ALTER TABLE user_answers
 CREATE INDEX idx_uans_user_card_attempt ON user_answers (user_id, card_id, attempt_no);
 
 -- ------------------------------------------------------------
--- 2. 개념 지도 (사람1이 적재)
+-- 2. 개념 사전 (사람1이 적재)
 -- ------------------------------------------------------------
 -- 퀴즈 앞 "개념" 단계 용어로 만든 노드. 탭 1 인과 사전(concepts 29개)과는 별개다.
 --   label        대표 이름 ("EPS"). 다시 만들 때 같은 노드를 찾는 기준이라 UNIQUE

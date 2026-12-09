@@ -1,6 +1,6 @@
 """작은 Datalog 엔진 (B, #156). 사실(fact)과 규칙(rule)만 받아, 새 결론이 안 나올 때까지 규칙을 적용한다(고정점).
 
-교수님 피드백("결국 if문 반복 아니냐")과 멘토님 제안(4-3)에 따라, 개념 사전의 판단 기준을 탐색 코드가 아니라
+교수님 피드백("결국 if문 반복 아니냐")과 멘토님 제안(4-3)에 따라, 인과 사전의 판단 기준을 탐색 코드가 아니라
 읽을 수 있는 규칙(concepts/rules.dl)으로 분리하려고 만들었다. 정적 프로그램 분석에서 Datalog 로 분석 규칙을 쓰고
 고정점까지 계산하는 것과 같은 방식이다.
 
@@ -20,13 +20,13 @@
     아래 층부터 차례로 고정점까지 계산한다. "A 가 없으면 A" 처럼 부정이 순환에 걸리면 층을 나눌 수 없어 읽을 때 오류.
     한 층 안에서는 semi-naive: 매 회차에 "지난 회차에 새로 나온 사실(Δ)"이 몸통 어딘가에 하나 이상 들어간 조합만
     다시 본다. 새 사실이 하나도 안 나오면 그 층을 멈춘다(고정점).
-    값의 종류가 유한하면(개념 사전은 부호가 ±1 뿐) 순환이 있어도 반드시 멈춘다.
+    값의 종류가 유한하면(인과 사전은 부호가 ±1 뿐) 순환이 있어도 반드시 멈춘다.
 """
 import re
 from collections import defaultdict
 from dataclasses import dataclass, field
 
-MAX_ROUNDS = 10_000  # 곱이 끝없이 커지는 잘못된 규칙을 막는 안전장치 (개념 사전은 몇 회차면 끝난다)
+MAX_ROUNDS = 10_000  # 곱이 끝없이 커지는 잘못된 규칙을 막는 안전장치 (인과 사전은 몇 회차면 끝난다)
 ANON = "_#"          # 이름 없는 변수(_)의 내부 이름 앞머리. # 은 규칙 글에 쓸 수 없어 _1·_X 같은 이름과 겹치지 않는다
 
 Fact = tuple  # 상수만 담긴 튜플. 예: ("rate_cut", "bond_yield", -1)
@@ -334,7 +334,7 @@ def _ground(head: Atom, binding: dict) -> Fact:
 
 
 def evaluate(program: Program, facts: dict[str, set[Fact]] | None = None) -> Result:
-    """규칙을 사실에 적용해 새 사실이 안 나올 때까지 반복한다. facts 는 파일 밖에서 넣는 사실(개념 사전 연결 등).
+    """규칙을 사실에 적용해 새 사실이 안 나올 때까지 반복한다. facts 는 파일 밖에서 넣는 사실(인과 사전 연결 등).
     층이 여럿이면 아래 층부터 차례로 고정점까지 계산한다."""
     total: dict[str, set[Fact]] = defaultdict(set)
     for source in (program.facts, facts or {}):

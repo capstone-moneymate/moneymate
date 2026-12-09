@@ -6,7 +6,7 @@
 - diag     학습자 배울 확률 0 (상태 고정) × 고정·규칙·에이전트·그냥 LLM. 가르치기 효과를 빼고 진단만 본다 (#319)
 - main·diag 의 agent_evidence: 앱 튜터에 증거 규칙 두 줄(tutor.agent.EVIDENCE_LINES)을 더한 것. 2026-12-04 재실험에서
            효과가 없어 앱에는 넣지 않았다 (eval.verdict, docs/modules/eval_run.md)
-- main 의 plain_llm: 같은 Opus 에게 알 확률·개념 지도·규칙·코드 안전장치 없이 가르치게 한 비교 조건 (#319)
+- main 의 plain_llm: 같은 Opus 에게 알 확률·개념 사전·규칙·코드 안전장치 없이 가르치게 한 비교 조건 (#319)
 - conf     선수 효과 0.5 에서 에이전트에 확신을 넣어 보기: 잡음 0 (숨긴 상태 그대로) / 0.4 (40% 반대). 확신 효과의 범위
 - cap10    선수 효과 0.5, 퀴즈 상한 10 × 세 조건
 - sens     학습자 배울 확률 0.1 / 0.5 × 선수 효과 셋, 고정·규칙만 (비용 0)
@@ -103,7 +103,7 @@ def bkt_tag(params: bkt.Params) -> str:
 
 
 def fingerprint(bank: dict, cmap: ag.ConceptMap) -> str:
-    """퀴즈 은행과 개념 지도의 지문. 둘 중 하나라도 바뀌면 다른 실험이라 이어 돌리지도, 한 표로 묶지도 않는다 (#239 리뷰)."""
+    """퀴즈 은행과 개념 사전의 지문. 둘 중 하나라도 바뀌면 다른 실험이라 이어 돌리지도, 한 표로 묶지도 않는다 (#239 리뷰)."""
     data = {"bank": bank, "map": {"labels": cmap.labels, "desc": cmap.desc, "edges": cmap.edges,
                                   "confusable": cmap.confusable}}
     return hashlib.sha256(json.dumps(data, ensure_ascii=False, sort_keys=True, default=list).encode()).hexdigest()[:12]

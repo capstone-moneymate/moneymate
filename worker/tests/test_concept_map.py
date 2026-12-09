@@ -1,4 +1,4 @@
-"""개념 지도 ① 재료 모으기, ② 용어 뽑기. DB 와 실제 API 없이 본다."""
+"""개념 사전 ① 재료 모으기, ② 용어 뽑기. DB 와 실제 API 없이 본다."""
 import json
 from types import SimpleNamespace
 
@@ -121,9 +121,9 @@ def test_extract_adds_new_and_links_existing(monkeypatch):
     assert by["인하"].origin == "source" and by["자기주식 취득"].card_ids == [2]
     assert calls[0]["module"] == "concept_map" and calls[0]["card_id"] == 1
     first = calls[0]["messages"][0]["content"]
-    assert '"자사주"' in first.split("</map>")[0]                          # 지도 전체 용어는 <map> 으로
+    assert '"자사주"' in first.split("</map>")[0]                          # 개념 사전 전체 용어는 <map> 으로
     assert first.split("<this_card>")[1].split("</this_card>")[0].strip() == '["기준금리"]'  # 이 카드 용어만
-    assert '"인하"' in calls[1]["messages"][0]["content"].split("</map>")[0]  # 앞 카드에서 생긴 용어도 다음부터 지도에
+    assert '"인하"' in calls[1]["messages"][0]["content"].split("</map>")[0]  # 앞 카드에서 생긴 용어도 다음부터 개념 사전에
     enum = calls[0]["output_config"]["format"]["schema"]["properties"]["terms"]["items"]["properties"]["same_as"]["enum"]
     assert enum == ["", "기준금리", "자사주"]
 
@@ -140,7 +140,7 @@ def test_check_same_as_outside_map_is_cleared_and_dup_is_dropped():
     items = [{"term": "자기주식 취득", "same_as": "지어낸 이름", "desc": ""},
              {"term": "자기주식", "same_as": "자사주 취득", "desc": ""}]
     kept, dropped = cm.check_extracted(items, ["자기주식 취득 결정"], {cm.term_key("자사주 취득")}, ["자사주 취득"])
-    # 첫째: 지도 밖 이름이라 same_as 를 비우고 새 용어로 / 둘째: 같은 뜻이라고 한 용어가 이 카드에 이미 있어서 뺀다
+    # 첫째: 개념 사전 밖 이름이라 same_as 를 비우고 새 용어로 / 둘째: 같은 뜻이라고 한 용어가 이 카드에 이미 있어서 뺀다
     assert kept == [{"term": "자기주식 취득", "same_as": "", "desc": ""}]
     assert dropped == ["자기주식: 이미 있음 (같은 뜻)"]
 
@@ -198,7 +198,7 @@ def test_apply_review_keep_same_and_grounding():
                   texts={1: ["자사주 취득"], 2: ["자기주식 취득 결정"], 3: ["금융통화위원회가 금리 동결"], 4: ["마감"]})
     rows = [ReviewRow("금융통화위원회", "keep", desc="금리를 정하는 곳"),
             ReviewRow("자기주식 취득", "same", "자사주 취득"),
-            ReviewRow("마감", "drop"), ReviewRow("공시", ""), ReviewRow("주주가치", "same", "지도에 없는 이름")]
+            ReviewRow("마감", "drop"), ReviewRow("공시", ""), ReviewRow("주주가치", "same", "개념 사전에 없는 이름")]
     stats = apply_review(m, rows)
     assert stats == {"keep": 1, "same": 1, "merged": 0, "missing_target": 1}
     by = {t.term: t for t in m.terms}
@@ -219,7 +219,7 @@ def test_extract_with_review_only_adds_candidates(monkeypatch):
     assert s["candidates"] == 2 and s["candidates_same"] == 1 and s["dropped_by_review"] == 1 and s["added"] == 0
     assert [(r.term, r.decision, r.same_as) for r in review] == [
         ("마감", "drop", ""), ("자기주식 취득", "same", "자사주 취득"), ("공시일 거래량", "", "")]
-    assert [t.term for t in m.terms] == ["자사주 취득"]              # 새 용어는 지도에 안 들어간다 (사람이 볼 때까지)
+    assert [t.term for t in m.terms] == ["자사주 취득"]              # 새 용어는 개념 사전에 안 들어간다 (사람이 볼 때까지)
     assert m.terms[0].variants == ["자기주식 취득"] and 2 in m.terms[0].card_ids   # 두 신호 통과한 같은 뜻은 바로
 
 

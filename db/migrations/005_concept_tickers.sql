@@ -6,7 +6,7 @@
 BEGIN;
 
 CREATE TABLE concept_tickers (
-    concept_id  TEXT        NOT NULL REFERENCES concepts (id),   -- B 의 개념 사전 id 만 (concepts.csv)
+    concept_id  TEXT        NOT NULL REFERENCES concepts (id),   -- B 의 인과 사전 id 만 (concepts.csv)
     ticker      TEXT        NOT NULL,
     market      TEXT        NOT NULL CHECK (market IN ('US', 'KR')),
     reason      TEXT        NOT NULL,                            -- 왜 이 종목이 이 개념에 해당하는지 (한 문장)

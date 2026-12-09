@@ -1,4 +1,4 @@
-"""개념 지도 ④ 선수 관계 다수결 (사람1, #198). "A를 알아야 B를 이해할 수 있나?"를 개념 쌍마다 독립으로 여러 번 묻고 표를 센다.
+"""개념 사전 ④ 선수 관계 다수결 (사람1, #198). "A를 알아야 B를 이해할 수 있나?"를 개념 쌍마다 독립으로 여러 번 묻고 표를 센다.
 proposals.py 의 "2회 일치"를 넓힌 방식이다. 순환 검사와 ready 규칙은 1-2 (prereq.dl) 에서 한다.
 
 선수 관계는 인과가 아니다. "금리 인상이 주가를 누른다"(인과)가 아니라 "EPS 를 이해하려면 순이익을 먼저 알아야 한다"(배우는 순서)다.
@@ -166,10 +166,10 @@ def build_prereqs(nodes: list[ConceptNode], pairs: list[tuple[int, int]], votes:
 
 
 # --- 4. 사람 검토 (#203) ---
-# ④ 결과는 LLM 을 다시 부르지 않아도 지도가 같게 나오도록 prereq_review.csv 에 남긴다 (Git 에 올림).
+# ④ 결과는 LLM 을 다시 부르지 않아도 개념 사전이 같게 나오도록 prereq_review.csv 에 남긴다 (Git 에 올림).
 # 실제 카드에서 4/4 만장일치인데도 틀린 연결이 있었다 (발행주식 총수 → 자사주 취득 등). 다수결은 답이 안정적이라는 뜻이지
 # 맞다는 뜻이 아니라서, 사람이 한 번 보고 keep / drop 을 적는다. 다수결이 못 잡은 연결은 사람이 add 로 넣는다.
-# 노드 id(c001..)는 지도를 다시 만들면 바뀌므로 대표 이름으로 적는다.
+# 노드 id(c001..)는 개념 사전을 다시 만들면 바뀌므로 대표 이름으로 적는다.
 
 PREREQ_REVIEW_PATH = Path(__file__).with_name("prereq_review.csv")
 PREREQ_REVIEW_FIELDS = ["pre", "post", "decision", "votes", "note"]
@@ -181,7 +181,7 @@ HUMAN_VOTES = VOTES + 1  # 사람이 keep / add 한 연결은 순환을 끊을 �
 class PrereqRow:
     pre: str             # 먼저 (대표 이름)
     post: str            # 다음
-    decision: str = ""   # keep / drop / add / 빈칸: 아직 안 봄 (LLM 결과 그대로 지도에 넣는다)
+    decision: str = ""   # keep / drop / add / 빈칸: 아직 안 봄 (LLM 결과 그대로 개념 사전에 넣는다)
     votes: str = ""      # LLM 표 "3/4". add 는 빈칸
     note: str = ""
 
@@ -217,8 +217,8 @@ def merge_llm_edges(rows: list[PrereqRow], nodes: list[ConceptNode], edges: list
 
 def reviewed_edges(rows: list[PrereqRow], nodes: list[ConceptNode]
                    ) -> tuple[list[Prereq], list[PrereqRow], list[tuple[str, str]]]:
-    """검토 파일에서 지도에 넣을 연결. 이름은 대표 이름 → 별칭 순으로 찾는다.
-    (연결, 지도에 없는 이름이 있는 줄, 사람 결정이 엇갈린 쌍) 을 돌려준다.
+    """검토 파일에서 개념 사전에 넣을 연결. 이름은 대표 이름 → 별칭 순으로 찾는다.
+    (연결, 개념 사전에 없는 이름이 있는 줄, 사람 결정이 엇갈린 쌍) 을 돌려준다.
     별칭 때문에 여러 줄이 같은 노드 쌍이 될 수 있어서 쌍마다 하나로 합친다 (#219 리뷰):
       - drop 이 하나라도 있으면 뺀다 (애매하면 뺀다. keep / add 도 같이 있으면 엇갈린 쌍으로 알린다)
       - keep / add 가 있으면 HUMAN_VOTES, 없으면 빈칸 줄 중 가장 많은 LLM 표

@@ -1,23 +1,23 @@
-"""개념 지도를 DB 에 넣는다 (사람1, #224). build_map 이 만든 logs/concept_map/concept_map.json → 사람2의 009 테이블.
+"""개념 사전을 DB 에 넣는다 (사람1, #224). build_map 이 만든 logs/concept_map/concept_map.json → 사람2의 009 테이블.
     concept_nodes       노드 (이름 label 으로 맞춘다)
     concept_node_cards  노드가 나온 카드
     concept_prereq      선수 관계
     concept_confusable  헷갈리는 이웃 (012, #228). 사람이 keep 한 쌍만, 한 줄 한 방향이라 쌍마다 두 줄
 
-다시 돌려도 지도와 같아진다 (중복 없음):
-- 노드: 이름이 같으면 고친다(설명·별칭). 지도에서 빠진 노드는 **지우지 않는다**. 지우면 user_concept_state 가 함께
+다시 돌려도 개념 사전과 같아진다 (중복 없음):
+- 노드: 이름이 같으면 고친다(설명·별칭). 개념 사전에서 빠진 노드는 **지우지 않는다**. 지우면 user_concept_state 가 함께
   지워져 학습 기록이 사라진다 (ON DELETE CASCADE). 개수만 알려 준다.
   사람2의 update_causal 은 본 문제 답에서 탭 1 개념 노드를 스스로 만든다 (이름 = concepts.name). 그 노드도 같은 표에 있다.
-  예외: 이름을 바꾸거나 합친 옛 노드(이름이 지도 노드의 별칭)는 학습 기록을 새 노드로 옮긴 뒤 지운다 (absorb_renamed, #262).
-- 카드 연결: 지도 노드의 카드 연결은 지도대로 바꾼다. DB 에 없는 카드는 건너뛴다.
-- 선수 관계: concept_prereq 는 지도만 쓰는 표라 통째로 지도대로 바꾼다.
-  사람이 keep / add 한 연결은 지도에서 5표(prereq_votes.HUMAN_VOTES, 순환을 끊을 때만 쓰는 값)라서,
+  예외: 이름을 바꾸거나 합친 옛 노드(이름이 개념 사전 노드의 별칭)는 학습 기록을 새 노드로 옮긴 뒤 지운다 (absorb_renamed, #262).
+- 카드 연결: 개념 사전 노드의 카드 연결은 개념 사전대로 바꾼다. DB 에 없는 카드는 건너뛴다.
+- 선수 관계: concept_prereq 는 개념 사전만 쓰는 표라 통째로 개념 사전대로 바꾼다.
+  사람이 keep / add 한 연결은 개념 사전에서 5표(prereq_votes.HUMAN_VOTES, 순환을 끊을 때만 쓰는 값)라서,
   표의 규칙 total >= votes 에 맞게 4 / 4 로 넣는다. 사람이 정했는지는 검토 파일(prereq_review.csv)에 있다.
 - 탭 1 단어 짝짓기(causal_id): 탭 1 단어 목록(concepts 표)에서 **개념 이름·별칭만** 읽는다. 인과 화살표(causal_edges)는
   읽지도 쓰지도 않고, concepts 표도 고치지 않는다. 노드 이름·별칭이 탭 1 개념의 이름·별칭과 글자가 같을 때만 짝짓는다
   (띄어쓰기·대소문자·괄호 무시, term_key). 한 노드가 여러 개념에, 또는 한 개념이 여러 노드에 걸리면 애매해서 잇지 않는다. 이미 다른 노드가 가진
   개념은 빼앗지 않는다 (causal_id 는 UNIQUE). 이미 짝지어진 노드는 그대로 둔다. 짝지어야 본 문제 답(update_causal)이
-  개념 지도의 알 확률을 고친다 (본 문제와 튜터가 같은 개념의 알 확률 하나를 함께 쓴다).
+  개념 사전의 알 확률을 고친다 (본 문제와 튜터가 같은 개념의 알 확률 하나를 함께 쓴다).
 
 실행 (worker/ 에서): python -m concepts.load_map            # logs/concept_map/concept_map.json
 """
@@ -57,12 +57,12 @@ def causal_links(nodes: list[dict], concepts: list[tuple[str, str, list[str]]]) 
 
 
 def absorb_renamed(conn, nodes: list[dict], ids: dict[str, int]) -> dict[str, str]:
-    """지도에서 이름을 바꾸거나 합친 옛 노드를 새 노드로 옮기고 지운다 (#262). {옛 이름: 새 이름} 을 돌려준다.
-    옛 노드 = DB 에만 있고, 이름이 지도 노드의 별칭과 같은 노드 (build_map 의 same 합치기가 옛 이름을 별칭으로 남긴다).
+    """개념 사전에서 이름을 바꾸거나 합친 옛 노드를 새 노드로 옮기고 지운다 (#262). {옛 이름: 새 이름} 을 돌려준다.
+    옛 노드 = DB 에만 있고, 이름이 개념 사전 노드의 별칭과 같은 노드 (build_map 의 same 합치기가 옛 이름을 별칭으로 남긴다).
     그대로 두면 튜터가 카드 용어를 맞출 때 옛 노드를 먼저 잡아 합친 의미가 없어진다 (tutor.agent.card_targets).
     학습 기록은 옮긴다: 답·퀴즈는 새 노드로, 사용자 상태는 새 노드에 그 사용자 줄이 없을 때만 옮기고 둘 다 있으면
     더 최근에 고친 줄을 남긴다. 탭 1 단어 짝(causal_id)이 있는 옛 노드는 건드리지 않는다 (본 문제 답이 그 노드를 쓴다).
-    별칭이 지도 노드 둘 이상에 걸리면 옮기지 않는다. 옮길 게 있으면 user_concept_state 쓰기를 커밋까지 막는다 (#263 리뷰)."""
+    별칭이 개념 사전 노드 둘 이상에 걸리면 옮기지 않는다. 옮길 게 있으면 user_concept_state 쓰기를 커밋까지 막는다 (#263 리뷰)."""
     owners: dict[str, set[str]] = defaultdict(set)
     for n in nodes:
         for a in n.get("aliases") or []:
@@ -103,7 +103,7 @@ def absorb_renamed(conn, nodes: list[dict], ids: dict[str, int]) -> dict[str, st
 
 def shared_names(conn) -> dict[str, list[str]]:
     """이름·별칭 하나(term_key)가 노드 둘 이상에 걸린 것 {이름: [노드 label]}. 별칭은 더하기만 해서(사람2 노드의 탭 1
-    별칭 보호) 지도에서 다른 노드로 옮긴 별칭이 옛 노드에 남을 수 있다. 지우지 않고 알려만 준다 (#263 리뷰)."""
+    별칭 보호) 개념 사전에서 다른 노드로 옮긴 별칭이 옛 노드에 남을 수 있다. 지우지 않고 알려만 준다 (#263 리뷰)."""
     owners: dict[str, set[str]] = defaultdict(set)
     for label, aliases in conn.execute("SELECT label, aliases FROM concept_nodes").fetchall():
         for k in {term_key(label), *(term_key(a) for a in aliases or [])}:
@@ -162,7 +162,7 @@ def load(conn, result: dict) -> dict:
     if conf is not None:
         conf_rows = [row for p in conf if p["a"] in ids and p["b"] in ids
                      for row in ((ids[p["a"]], ids[p["b"]], p["sim"]), (ids[p["b"]], ids[p["a"]], p["sim"]))]
-        conn.execute("DELETE FROM concept_confusable")   # 지도만 쓰는 표라 통째로 지도대로
+        conn.execute("DELETE FROM concept_confusable")   # 개념 사전만 쓰는 표라 통째로 개념 사전대로
         if conf_rows:
             with conn.cursor() as cur:
                 cur.executemany("INSERT INTO concept_confusable (node_id, other_id, sim) VALUES (%s, %s, %s)",
@@ -178,17 +178,17 @@ def load(conn, result: dict) -> dict:
         "cards_missing": sorted(set(want) - have),
         "prereqs": len(prereq_rows),
         "confusable": None if conf is None else len(conf_rows),   # 줄 수 (한 쌍 = 두 줄)
-        "causal_linked": linked,             # 지도 노드 중 탭 1 단어와 짝지어진 것 (이번에 짝지은 것 + 원래 짝지어져 있던 것)
+        "causal_linked": linked,             # 개념 사전 노드 중 탭 1 단어와 짝지어진 것 (이번에 짝지은 것 + 원래 짝지어져 있던 것)
         "causal_unclear": sorted(unclear),   # 여러 개념·여러 노드에 걸려 안 이음
         "causal_taken": sorted(taken),       # 그 개념을 이미 다른 노드가 가져서 안 이음
-        "stale_nodes": stale,                # DB 에만 있고 지도에 없는 노드 (지우지 않음). 탭 1 개념 노드는 뺀 수
+        "stale_nodes": stale,                # DB 에만 있고 개념 사전에 없는 노드 (지우지 않음). 탭 1 개념 노드는 뺀 수
         "absorbed": absorbed,                # 이름을 바꾸거나 합쳐 새 노드로 기록을 옮기고 지운 옛 노드 {옛: 새}
         "shared_names": shared_names(conn),  # 이름·별칭 하나가 노드 둘 이상에 걸림 (튜터가 번호 작은 노드를 잡는다)
     }
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="개념 지도를 DB 에 넣기")
+    parser = argparse.ArgumentParser(description="개념 사전을 DB 에 넣기")
     parser.add_argument("--path", type=Path, default=OUT_DIR / "concept_map.json")
     args = parser.parse_args()
     result = json.loads(args.path.read_text(encoding="utf-8"))
@@ -197,7 +197,7 @@ def main() -> None:
 
     with get_conn() as conn:  # 끝까지 성공하면 커밋, 중간에 실패하면 전부 취소
         s = load(conn, result)
-    print(f"개념 지도 DB 넣기: 노드 {s['nodes']}개, 카드 연결 {s['cards']}개 (DB 에 없는 카드 {len(s['cards_missing'])}개), "
+    print(f"개념 사전 DB 넣기: 노드 {s['nodes']}개, 카드 연결 {s['cards']}개 (DB 에 없는 카드 {len(s['cards_missing'])}개), "
           f"선수 관계 {s['prereqs']}개, 헷갈리는 이웃 "
           f"{'(검토 파일 없는 결과라 안 건드림)' if s['confusable'] is None else str(s['confusable']) + '줄'}")
     print(f"   탭 1 단어 짝짓기 (이름만, 인과 화살표 안 씀) {len(s['causal_linked'])}개: {s['causal_linked']}")
@@ -209,7 +209,7 @@ def main() -> None:
         print(f"   ⚠ 이름·별칭이 노드 둘 이상에 걸림 {len(s['shared_names'])}개 (튜터는 번호 작은 노드를 잡음, "
               f"검토 파일이나 DB 별칭을 확인): {s['shared_names']}")
     if s["stale_nodes"]:
-        print(f"   지도에 없는 DB 노드 {len(s['stale_nodes'])}개 (학습 기록 보호로 지우지 않음): {s['stale_nodes']}")
+        print(f"   개념 사전에 없는 DB 노드 {len(s['stale_nodes'])}개 (학습 기록 보호로 지우지 않음): {s['stale_nodes']}")
 
 
 if __name__ == "__main__":

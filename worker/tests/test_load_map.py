@@ -1,4 +1,4 @@
-"""concepts/load_map.py: 개념 지도를 009 테이블에 넣기. causal_links 는 DB 없이, load 는 실제 PostgreSQL(009 적용)에서 본다.
+"""concepts/load_map.py: 개념 사전을 009 테이블에 넣기. causal_links 는 DB 없이, load 는 실제 PostgreSQL(009 적용)에서 본다.
 테스트가 쓴 것은 끝에 모두 되돌린다(rollback). DB 가 없거나 009 가 없으면 load 테스트는 건너뛴다.
 """
 import uuid
@@ -93,7 +93,7 @@ def test_load_twice_follows_the_map(conn):
     card = _card(conn)
     m = _map(tag, card, card)
     load(conn, m)
-    m["prereqs"].pop()                                   # 지도에서 나 → 다 를 뺐다
+    m["prereqs"].pop()                                   # 개념 사전에서 나 → 다 를 뺐다
     m["nodes"][0]["aliases"] = [f"새별칭{tag}"]
     m["nodes"][0]["desc"] = ""                            # 빈 설명은 원래 설명을 지우지 않는다
     m["nodes"][1]["card_ids"] = []
@@ -132,8 +132,8 @@ def test_causal_link_and_not_stealing(conn):
     s = load(conn, _map(tag, card, card))
     assert s["causal_linked"] == {f"가{tag}": f"x_{tag}"}     # 띄어쓰기 무시, 별칭으로도 같음
     assert s["causal_taken"] == [f"나{tag}"]                  # 이미 다른 노드가 가진 개념은 빼앗지 않는다
-    assert f"인과노드{tag}" not in s["stale_nodes"]            # 인과 사전 노드는 '지도에서 빠진 노드'로 세지 않는다
-    # 본 문제 답(update_causal)이 이제 개념 지도 노드의 알 확률을 고친다
+    assert f"인과노드{tag}" not in s["stale_nodes"]            # 인과 사전 노드는 '개념 사전에서 빠진 노드'로 세지 않는다
+    # 본 문제 답(update_causal)이 이제 개념 사전 노드의 알 확률을 고친다
     user = str(uuid.uuid4())
     conn.execute("INSERT INTO users (id) VALUES (%s::uuid)", (user,))
     before = state.get_mastery(conn, user)[f"가{tag}"]
@@ -161,7 +161,7 @@ def test_load_confusable_both_directions_and_replace(conn):
 
 
 def test_renamed_node_moves_learner_records_and_is_deleted(conn):
-    # #262: 지도에서 이름을 바꾸거나 합친 옛 노드(이름이 새 노드의 별칭)는 기록을 새 노드로 옮기고 지운다
+    # #262: 개념 사전에서 이름을 바꾸거나 합친 옛 노드(이름이 새 노드의 별칭)는 기록을 새 노드로 옮기고 지운다
     tag = uuid.uuid4().hex[:8]
     card = _card(conn)
     old, new, other = f"옛{tag}", f"새 이름{tag}", f"다른{tag}"
@@ -192,7 +192,7 @@ def test_renamed_node_moves_learner_records_and_is_deleted(conn):
 
 
 def test_renamed_node_not_absorbed_when_alias_is_ambiguous(conn):
-    # #263 리뷰: 같은 별칭이 지도 노드 둘에 걸리면 옛 노드와 기록을 그대로 둔다
+    # #263 리뷰: 같은 별칭이 개념 사전 노드 둘에 걸리면 옛 노드와 기록을 그대로 둔다
     tag = uuid.uuid4().hex[:8]
     old, a, b = f"옛{tag}", f"가{tag}", f"나{tag}"
     load(conn, {"nodes": [{"id": "c1", "label": old, "desc": "", "aliases": [], "card_ids": []}], "prereqs": []})

@@ -270,7 +270,7 @@ def rate_change(series: list[tuple[date, float]], d: date, after_from: date) -> 
     """일별 금리 (날짜, 값) → 결정일 d 의 {rate_before, rate_after, decision}.
 
     rate_before: d 전날까지의 마지막 값. rate_after: after_from 부터의 첫 값.
-    decision: hike / cut / hold (개념 사전 rate_hike / rate_cut / rate_hold 와 맞춘다).
+    decision: hike / cut / hold (인과 사전 rate_hike / rate_cut / rate_hold 와 맞춘다).
     """
     series = sorted(series)
     before = [v for t, v in series if t < d]

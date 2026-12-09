@@ -10,7 +10,7 @@ services:
   judge:
     ports: !reset []
     volumes:
-      # worker/concepts 가 /db/seeds 의 개념 사전 CSV 를 읽는다 (graph.py SEEDS)
+      # worker/concepts 가 /db/seeds 의 인과 사전 CSV 를 읽는다 (graph.py SEEDS)
       - ./db/seeds:/db/seeds:ro
 
   server:

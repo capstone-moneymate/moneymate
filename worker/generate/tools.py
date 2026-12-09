@@ -175,12 +175,12 @@ def find_concept_path(start_concept: str, end_concept: str | None, change: str, 
     """regime 은 ToolContext 에서 온다 (에이전트 입력이 아님). 결과에 국면을 적어 해설이 그 국면 기준임을 알게 한다."""
     g = load_graph()
     if start_concept not in g.out:
-        raise ToolError(f"개념 사전에 없는 개념: {start_concept}")
+        raise ToolError(f"인과 사전에 없는 개념: {start_concept}")
     ends = [end_concept] if end_concept else _reachable(g, start_concept, regime)
     results = []
     for end in ends:
         if end not in g.out:
-            raise ToolError(f"개념 사전에 없는 개념: {end}")
+            raise ToolError(f"인과 사전에 없는 개념: {end}")
         e = effect(g, start_concept, end, change, regime)
         results.append({
             "end_concept": end,
@@ -237,12 +237,12 @@ TOOLS = [
     _tool("volume_stats", "그날 거래량이 직전 252거래일 평균의 몇 배인지, 그날까지 최근 days 거래일 중 거래량 상위 3일.",
           {"ticker": TICKER, "date": DATE, "days": {"type": "integer", "description": "1~20. 예: 3일 연속 상승이면 3"}}),
     _tool("find_concept_path",
-          "개념 사전에서 시작 개념 → 결과 개념 경로와 결과 방향(up/down/ambiguous). end_concept 가 null 이면 닿는 모든 결과.",
+          "인과 사전에서 시작 개념 → 결과 개념 경로와 결과 방향(up/down/ambiguous). end_concept 가 null 이면 닿는 모든 결과.",
           {"start_concept": {"type": "string"}, "end_concept": {"type": ["string", "null"]}, "change": CHANGE}),
     _tool("search_event_dates", "그 개념이 나타났던 과거의 날 (최신순, 최대 10개).",
           {"concept_id": {"type": "string"}, "limit": {"type": "integer"}}),
     _tool("validate_causal_order",
-          "인과 순서 문제를 개념 사전·원문과 대조. passed 가 false 면 errors 를 보고 고치세요.",
+          "인과 순서 문제를 인과 사전·원문과 대조. passed 가 false 면 errors 를 보고 고치세요.",
           {"quiz": {
               "type": "object",
               "properties": {

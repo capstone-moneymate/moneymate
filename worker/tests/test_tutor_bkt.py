@@ -32,7 +32,7 @@ def conn():
 
 
 def _setup(conn):
-    """노드 3개(가 → 나, 가 ↔ 다 헷갈림), 카드 하나(개념 단계 용어: '나', '가 (괄호)', 지도에 없는 말), 사용자 하나."""
+    """노드 3개(가 → 나, 가 ↔ 다 헷갈림), 카드 하나(개념 단계 용어: '나', '가 (괄호)', 개념 사전에 없는 말), 사용자 하나."""
     tag = uuid.uuid4().hex[:8]
     ids = {}
     for name, desc in (("가", "가 설명"), ("나", "나 설명"), ("다", "")):
@@ -43,7 +43,7 @@ def _setup(conn):
                  (ids["가"], ids["다"], ids["다"], ids["가"]))
     card = conn.execute("""INSERT INTO cards (card_date, card_type, title, slides) VALUES ('2026-11-24', 1, '시험', '[]')
                            RETURNING id""").fetchone()[0]
-    terms = [{"term": f"나{tag}", "desc": ""}, {"term": f"가 {tag}(괄호)", "desc": ""}, {"term": "지도에 없음", "desc": ""}]
+    terms = [{"term": f"나{tag}", "desc": ""}, {"term": f"가 {tag}(괄호)", "desc": ""}, {"term": "개념 사전에 없음", "desc": ""}]
     conn.execute("""INSERT INTO steps (card_id, step_no, kind, content) VALUES (%s, 0, 'concept', %s::jsonb)""",
                  (card, json.dumps({"terms": terms}, ensure_ascii=False)))
     user = str(uuid.uuid4())
@@ -60,7 +60,7 @@ def test_map_and_targets_from_db(conn):
     m = ag.ConceptMap.from_db(conn)
     assert (f"가{tag}", f"나{tag}", 4) in m.edges and m.desc[f"가{tag}"] == "가 설명" and m.desc[f"다{tag}"] == ""
     assert m.confusable[f"가{tag}"] == [f"다{tag}"] and m.confusable[f"다{tag}"] == [f"가{tag}"]
-    # 개념 단계 용어 순서, 괄호·띄어쓰기 무시, 지도에 없는 용어는 건너뜀
+    # 개념 단계 용어 순서, 괄호·띄어쓰기 무시, 개념 사전에 없는 용어는 건너뜀
     assert ag.card_targets(conn, card) == [f"나{tag}", f"가{tag}"]
 
 
