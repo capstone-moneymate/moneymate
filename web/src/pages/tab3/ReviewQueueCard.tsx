@@ -41,10 +41,11 @@ export const ReviewQueueCard = ({ queue }: { queue: ReviewQueue }) => {
         ))}
       </ol>
 
-      <p className="text-faint mt-3.5 text-center text-[13px] font-semibold">
-        하루 {queue.limit}개까지 나와요
-        {queue.doneToday > 0 && ` · 오늘 ${queue.doneToday}개 복습했어요`}
-      </p>
+      {queue.doneToday > 0 && (
+        <p className="text-faint mt-3.5 text-center text-[13px] font-semibold">
+          오늘 {queue.doneToday}개 복습했어요
+        </p>
+      )}
     </section>
   )
 }
