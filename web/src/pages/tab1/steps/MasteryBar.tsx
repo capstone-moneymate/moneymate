@@ -19,10 +19,20 @@ const easeOut = (t: number) => 1 - (1 - Math.min(Math.max(t, 0), 1)) ** 3
 const percent = (p: number) => Math.round(p * 100)
 
 /**
+ * 알 확률의 상한 (worker/learner/bkt.py 의 P_MAX 와 같은 값). 계산은 0.99 에서 멈추지만
+ * 화면에서는 상한에 닿은 것을 가득 찬 100% 로 보여 준다. 그 아래 값은 그대로다
+ */
+const P_MAX = 0.99
+const shown = (p: number) => (p >= P_MAX - 1e-6 ? 1 : p)
+
+/**
  * 이해도 막대 (#383, #401 부터 모든 사용자): 채점 칸 해설 아래에서 이 개념의 알 확률이 답 하나로 바뀌는 것을 막대로 보여 준다.
  * "매출액 이해도 25% → 58%". 막대와 숫자가 원래 값에서 새 값으로 움직인다. 색은 채점 칸(ok·no)을 따른다
  */
-export const MasteryBar = ({ concept, before, after }: MasteryChange) => {
+export const MasteryBar = (props: MasteryChange) => {
+  const { concept } = props
+  const before = shown(props.before)
+  const after = shown(props.after)
   const ms = useElapsed(END)
   const now = before + (after - before) * easeOut((ms - WAIT) / MOVE)
   const trail =
