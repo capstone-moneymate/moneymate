@@ -103,7 +103,7 @@ export const StockChartCard = ({ chart: source }: StockChartCardProps) => {
       <CandleChart chart={chart} slotLabel={isToday ? '오늘' : shortDate(chart.today)} />
 
       <p className="text-faint mt-1.5 flex items-center gap-1 text-xs font-semibold">
-        꾹 눌러 밀면 날짜별 이유 ·
+        꾹 누른 채 좌우로 밀면 날짜별 이유 ·
         <span
           aria-hidden
           className="inline-block size-2.5 rounded-full border-2"
