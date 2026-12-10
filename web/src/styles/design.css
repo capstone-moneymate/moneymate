@@ -298,7 +298,7 @@
     font-weight: 500;
     margin: 4px 0 10px;
   }
-  /* 시연용 이해도 막대 (#383): 채점 칸 해설 아래. 색은 채점 칸을 따른다 */
+  /* 이해도 막대 (#383, #401): 채점 칸 해설 아래. 색은 채점 칸을 따른다 */
   .mm-mastery {
     margin: 2px 0 12px;
     color: var(--color-ok-ink);

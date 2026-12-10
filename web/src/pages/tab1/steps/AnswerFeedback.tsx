@@ -1,4 +1,3 @@
-import { DEMO } from '@/lib/demo'
 import type { AnswerResult } from '@/types/card'
 import { MasteryBar, type MasteryChange } from '@/pages/tab1/steps/MasteryBar'
 
@@ -8,7 +7,7 @@ interface AnswerFeedbackProps {
   correctText?: string
   /** 틀렸을 때 고른 보기가 왜 틀렸는지 한 문장 (튜터 보기 고르기, #344) */
   wrongNote?: string
-  /** 이 답으로 바뀐 알 확률. 시연 모드(?demo=1)에서만 보여 준다 (#383) */
+  /** 이 답으로 바뀐 알 확률 (#383). 처음엔 시연 모드에서만 보였고, 지금은 모두에게 보여 준다 (#401) */
   mastery?: MasteryChange
 }
 
@@ -42,7 +41,7 @@ export const AnswerFeedback = ({
         {!ok && wrongNote ? `${why} ${wrongNote}` : why}
         {calc && <span className="mt-1.5 block text-[13.5px] font-bold opacity-80">{calc}</span>}
       </p>
-      {DEMO && mastery && <MasteryBar {...mastery} />}
+      {mastery && <MasteryBar {...mastery} />}
     </div>
   )
 }

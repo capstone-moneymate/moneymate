@@ -194,3 +194,4 @@ AI 활용 방식 보고서(8주차)의 재료다. **시킨 일마다 한 줄.** 
 | 2026-12-09 | C | web/src/pages/tab1/NewsHomePage.tsx, docs/modules/tab1_learn_screens.md | #393 홈 카드 윗줄의 자료 날짜("12월 7일 자료", #387)를 사용자 의견으로 아예 뺌. TOP 칩만 남김. eslint·build 통과, 목 화면에서 확인 | |
 | 2026-12-10 | C | docs/tutor_wait_time.md | 팀원 지적(#282 의 7~13초·약 10초는 운영 기록이 아니라 로컬 측정)을 PR #282 설명으로 확인하고, 1장 표와 3장의 "잰 곳" 설명을 로컬 측정으로 바로잡음 | |
 | 2026-12-10 | A | docker-compose.prod.yml | #399 시연 때 학생 21명 동시 접속에 대비해 배포 db 서비스에 command 로 max_connections=300 추가(judge 가 호출마다 연결을 새로 열고 미리 돌리기가 학생당 스레드 4~8개). docker compose config 로 합친 설정에 값이 들어간 것 확인. worker·server 코드는 그대로, 배포는 하지 않음 | - |
+| 2026-12-10 | B | web/src/pages/tab1/steps/AnswerFeedback.tsx, web/src/lib/demo.ts(삭제), 주석·docs/modules 4개 | #401 채점 뒤 이해도 막대를 시연 모드(?demo=1) 조건 없이 모든 사용자에게 보여 주게 바꿈. 쓰지 않게 된 lib/demo.ts 삭제, "시연용 막대" 주석·문서를 "이해도 막대"로. tsc·eslint 통과, 목 데이터에서 시연 모드 꺼진 상태로 튜터 O/X 를 풀어 막대 확인 | |

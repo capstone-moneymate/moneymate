@@ -94,7 +94,7 @@ export interface ReviewResult {
   concept: string
   /** 반영한 뒤의 알 확률 (BKT) */
   pKnow: number
-  /** 이 답을 반영하기 바로 전의 알 확률 (시연용 막대, #383). 예전 서버면 없다 */
+  /** 이 답을 반영하기 바로 전의 알 확률 (이해도 막대, #383). 예전 서버면 없다 */
   pKnowBefore?: number | null
   /** 다음 복습일 (ISO 시각) */
   dueAt: string

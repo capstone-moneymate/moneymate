@@ -391,7 +391,7 @@ def test_tie_goes_to_target_that_other_targets_need():
 
 
 def test_graded_has_mastery_before_and_after():
-    # 시연용 막대: 이 답을 반영하기 전·후의 알 확률을 graded 에 담는다 (#383)
+    # 이해도 막대: 이 답을 반영하기 전·후의 알 확률을 graded 에 담는다 (#383)
     q = qz.Quiz("용어 뜻", "순이익", {"question": "?", "options": ["a", "b"]}, 0, "", 0.5)
     s = session({"순이익": 0.5})
     s.status, s.pending, s.log = "waiting", ("t1", q), [{"tool": "ask_quiz"}]
