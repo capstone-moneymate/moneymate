@@ -101,7 +101,7 @@ const SCRIPT: {
       kind: '칩 빈칸',
       concept: '자사주 소각',
       content: {
-        sentence: '회사가 ___ 를 사들여 없애면 ___ 가 줄어든다.',
+        sentence: '회사가 ___을 사들여 없애면 ___가 줄어든다.',
         chips: ['매출', '자기 주식', '발행주식 총수', '부채'],
       },
       guess_p: 0.083,
