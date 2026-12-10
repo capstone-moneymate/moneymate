@@ -22,6 +22,11 @@ from dataclasses import dataclass
 
 GUESS_MIN = 0.01  # 추측이 0 이면 한 번 맞힌 순간 알 확률이 1 이 되고 그 뒤로는 틀려도 내려오지 않는다. 그걸 막는 계산용 하한
 GUESS_MAX = 0.5   # 보기가 2개인 문제(O/X)가 가장 찍기 쉽다. 이보다 크면 넘긴 값이 잘못된 것
+# 알 확률의 상한. 식으로는 1 이 되지 않지만, 여러 번 맞혀 1 에 붙은 값은 4바이트(REAL)로 저장하면 1.0 이 되고,
+# 1.0 은 "모를 확률"이 0 이라 그 뒤로 몇 번을 틀려도 내려오지 않는다 (2026-12-10 배포 DB 에서 확인).
+# 1.0 이 아니어도 1 에 붙어 있으면 한 번 틀려서는 거의 안 움직인다. 0.99 로 자르면 한 번 틀릴 때 0.93~0.96 으로 내려온다.
+# 0.95("안다" 기준)보다 위라서 처음 배울 때 맞혀야 하는 횟수는 그대로다. 문헌 값이 아니라 계산용 상한이다
+P_MAX = 0.99
 
 
 @dataclass(frozen=True)
@@ -58,29 +63,38 @@ def posterior(p: float, correct: bool, guess: float, slip: float = DEFAULT.p_sli
     return p if total == 0 else know / total
 
 
+def clamp_p(p: float) -> float:
+    """알 확률을 상한(P_MAX) 아래로 맞춘다. 이미 상한보다 높게 저장된 값도 계산 전에 여기로 내린다."""
+    return min(float(p), P_MAX)
+
+
 def update(p: float, correct: bool, guess: float, params: Params = DEFAULT) -> float:
-    """답 하나를 반영한 새 알 확률 (베이즈 갱신 → 배움 반영)."""
-    post = posterior(p, correct, guess, params.p_slip)
-    return post + (1 - post) * params.p_learn
+    """답 하나를 반영한 새 알 확률 (베이즈 갱신 → 배움 반영). 들어온 값과 결과 모두 P_MAX 를 넘지 않는다."""
+    if not 0 <= p <= 1:
+        raise ValueError(f"알 확률은 0~1 이어야 해요: {p}")
+    post = posterior(clamp_p(p), correct, guess, params.p_slip)
+    return clamp_p(post + (1 - post) * params.p_learn)
 
 
 def update_parts(p: float, parts: list[bool], guess: float, params: Params = DEFAULT) -> float:
     """한 문제 안의 여러 칸(사례 분류의 사례들)을 한 번에 반영한 새 알 확률 (#331).
     칸마다 "알면 1-slip / 모르면 guess 로 맞힘"을 곱해 베이즈 갱신을 한 번 하고, 배움 반영도 한 번만 한다.
     칸마다 update 를 따로 부르면 한 문제에서 배움 반영이 칸 수만큼 들어가 알 확률이 부푼다.
-    예: p=0.3, 사례 3개(guess 1/2) 중 2개 맞힘 → 약 0.22 (문제 전체 오답으로 보면 약 0.05)."""
+    예: p=0.3, 사례 3개(guess 1/2) 중 2개 맞힘 → 약 0.22 (문제 전체 오답으로 보면 약 0.05).
+    들어온 값과 결과 모두 P_MAX 를 넘지 않는다."""
     if not 0 <= p <= 1:
         raise ValueError(f"알 확률은 0~1 이어야 해요: {p}")
     if not parts:
         raise ValueError("칸이 하나 이상 있어야 해요")
     g, s = clamp_guess(guess), params.p_slip
+    p = clamp_p(p)
     know, not_know = p, 1 - p
     for ok in parts:
         know *= (1 - s) if ok else s
         not_know *= g if ok else (1 - g)
     total = know + not_know
     post = p if total == 0 else know / total
-    return post + (1 - post) * params.p_learn
+    return clamp_p(post + (1 - post) * params.p_learn)
 
 
 def corrects_to_know(guess: float, params: Params = DEFAULT, know_p: float = 0.95, limit: int = 50) -> int | None:

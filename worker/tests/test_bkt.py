@@ -108,3 +108,34 @@ def test_update_parts_hand_calc():
     assert bkt.update_parts(0.4, [False], 0.5) == pytest.approx(bkt.update(0.4, False, 0.5))
     with pytest.raises(ValueError):
         bkt.update_parts(0.25, [], 0.5)
+
+
+def test_capped_at_p_max():
+    # 상한 0.99: 여러 번 맞혀도 0.99 에서 멈춘다 (전에는 1 에 붙어 저장할 때 1.0 이 됐다)
+    p = bkt.DEFAULT.p_init
+    for _ in range(30):
+        p = bkt.update(p, True, 1 / 12)
+    assert p == bkt.P_MAX
+    assert bkt.update(bkt.P_MAX, True, 0.25) == bkt.P_MAX
+    assert bkt.update_parts(bkt.P_MAX, [True, True, True], 0.5) == bkt.P_MAX
+    # 상한이 "안다" 기준(0.95)보다 위라서 맞혀야 하는 횟수는 그대로다
+    assert [bkt.corrects_to_know(g) for g in (1 / 12, 0.25, 1 / 3, 0.5)] == [2, 3, 4, 5]
+
+
+def test_wrong_at_p_max_drops_hand_calc():
+    # 0.99 에서 4지선다를 틀림: 0.099 / (0.099 + 0.01×0.75) = 0.9296 → 0.9296 + 0.0704 × 0.2 = 0.9437
+    assert bkt.update(0.99, False, 0.25) == pytest.approx(0.9437, abs=1e-4)
+    # O/X: 0.099 / (0.099 + 0.005) = 0.9519 → 0.9615.  칩 빈칸(1/12): 0.099 / (0.099 + 0.009167) = 0.9153 → 0.9322
+    assert bkt.update(0.99, False, 0.5) == pytest.approx(0.9615, abs=1e-4)
+    assert bkt.update(0.99, False, 1 / 12) == pytest.approx(0.9322, abs=1e-4)
+    # 사례 3개(찍기 1/2) 중 1개 맞힘: 아는 0.99×0.9×0.1×0.1 = 0.00891, 모르는 0.01×0.125 = 0.00125 → 0.8770 → 0.9016
+    assert bkt.update_parts(0.99, [True, False, False], 0.5) == pytest.approx(0.9016, abs=1e-4)
+
+
+def test_stored_one_is_no_longer_stuck():
+    # 이미 1.0 으로 저장된 값: 계산 전에 0.99 로 내려서 틀리면 0.99 에서 틀린 것과 똑같이 내려간다
+    assert bkt.update(1.0, False, 0.25) == bkt.update(0.99, False, 0.25) < 0.95
+    assert bkt.update(0.99999994, False, 0.25) == bkt.update(0.99, False, 0.25)
+    assert bkt.update_parts(1.0, [False, False, False], 0.5) == bkt.update_parts(0.99, [False, False, False], 0.5) < 0.6
+    assert bkt.update(1.0, True, 0.25) == bkt.P_MAX
+
