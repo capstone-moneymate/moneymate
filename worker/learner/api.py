@@ -133,7 +133,7 @@ class ReviewAnswerOut(BaseModel):
     explanation: str
     concept: str
     p_know: float = Field(description="반영한 뒤의 알 확률")
-    p_know_before: float = Field(description="이 답을 반영하기 바로 전의 알 확률 (시연용 막대, #383)")
+    p_know_before: float = Field(description="이 답을 반영하기 바로 전의 알 확률 (이해도 막대, #383)")
     due_at: datetime = Field(description="다음 복습일")
 
 

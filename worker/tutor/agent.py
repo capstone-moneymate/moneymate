@@ -535,7 +535,7 @@ def grade(s: Session, response, confidence, response_ms: int | None = None,
                          answer_changes=answer_changes, parts=parts)
     s.log[-1]["result"] = {"correct": correct, "confidence": confidence}
     graded = graded_event(q, correct, parts, response)
-    if isinstance(p, NewP):   # 이 답으로 바뀐 알 확률. 화면은 시연 모드에서만 보여 준다 (#383)
+    if isinstance(p, NewP):   # 이 답으로 바뀐 알 확률. 화면이 채점 칸 아래 막대로 보여 준다 (#383, #401)
         graded["know"] = {"before": round(p.before, 4), "after": round(p, 4)}
     s.events.append(graded)
     s.pending, s.status = None, "running"

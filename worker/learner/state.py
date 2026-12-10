@@ -27,7 +27,7 @@ class UnknownConcept(LookupError):
 
 
 class NewP(float):
-    """답을 반영한 새 알 확률. 보통 숫자처럼 쓰고, before 에 이 답을 반영하기 바로 전 값이 있다 (시연용 막대, #383).
+    """답을 반영한 새 알 확률. 보통 숫자처럼 쓰고, before 에 이 답을 반영하기 바로 전 값이 있다 (이해도 막대, #383).
     따로 읽으면 그 사이 다른 답이 끼어들 수 있어서, 고칠 때 잠그고 읽은 값을 같이 돌려준다."""
 
     def __new__(cls, value: float, before: float):

@@ -9,6 +9,6 @@ export const tutorResult = (graded: TutorGradedEvent): AnswerResult => ({
   explanation: graded.explanation,
 })
 
-/** 이 답으로 바뀐 알 확률 (시연용 막대, #383). 풀었던 내용 보기에는 없다 */
+/** 이 답으로 바뀐 알 확률 (이해도 막대, #383). 풀었던 내용 보기에는 없다 */
 export const tutorMastery = ({ concept, know }: TutorGradedEvent): MasteryChange | undefined =>
   know && { concept, ...know }

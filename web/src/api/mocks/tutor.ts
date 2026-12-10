@@ -201,7 +201,7 @@ export const mockTutorAnswer = async (
     key,
     explanation,
   }
-  // 시연용 이해도 막대 (가짜 값, #383)
+  // 이해도 막대 (가짜 값, #383)
   graded.know = graded.correct ? { before: 0.25, after: 0.58 } : { before: 0.58, after: 0.34 }
   // 사례 분류는 서버처럼 사례마다 맞았는지와 이유를 더 준다 (#331)
   if (quiz.kind === '사례 분류' && Array.isArray(answer) && Array.isArray(key)) {

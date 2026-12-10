@@ -19,4 +19,4 @@
 - `POST /learner/review/quiz` `{user_id, node_id}` → `{quiz_id, node_id, concept, kind, content, guess_p}` (정답 없음). `kind`는 용어 뜻 / 헷갈리는 쌍 / 틀린 설명 / O/X. 오늘 복습할 개념이 아니면 409. 그 종류가 은행에 없으면 같은 개념의 다른 종류를 은행에서 내고, 은행에 하나도 없을 때만 그 자리에서 만든다(#385). 그것도 실패하면 503.
 - `POST /learner/review/answer` `{user_id, quiz_id, answer, confidence, response_ms, answer_changes}` → `{correct, key, explanation, concept, p_know, due_at}`. 없는 문제 404, 이미 답한 문제 409.
 - 본 문제와 달리 이 둘은 채점 서버가 직접 내고 채점한다 (정답을 채점 서버가 보관해서). Spring `LearnerStateClient.reviewQuiz`는 LLM을 기다리느라 응답을 30초까지 기다리고, `LearnerController`가 채점 서버의 404·409를 그대로, 그 밖의 4xx는 400으로 전한다. 자세한 내용은 `docs/modules/learner_review.md`.
-- **답하기 전 알 확률 (2026-12-08, #383, 초안)**: `POST /learner/review/answer` 응답에 `p_know_before`(이 답을 반영하기 바로 전의 알 확률)가 더 온다. 시연용 막대에만 쓴다.
+- **답하기 전 알 확률 (2026-12-08, #383, 초안)**: `POST /learner/review/answer` 응답에 `p_know_before`(이 답을 반영하기 바로 전의 알 확률)가 더 온다. 화면의 이해도 막대에만 쓴다.

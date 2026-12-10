@@ -291,7 +291,7 @@ interface TopNewsProps {
   completed: Set<string>
 }
 
-/** 오늘 주요뉴스: 옆 카드가 살짝 보이게 가로로 넘긴다. 위에 "n / 전체", 아래 점 */
+/** 오늘 주요뉴스: 옆 카드가 살짝 보이게 가로로 넘긴다. 위에 "n / 전체", 아래 점 (누르면 그 카드로, #401) */
 const TopNews = ({ cards, completed }: TopNewsProps) => {
   const trackRef = useRef<HTMLOListElement>(null)
   const [current, setCurrent] = useState(0)
@@ -302,6 +302,14 @@ const TopNews = ({ cards, completed }: TopNewsProps) => {
     if (!track || !first) return
     const step = first.offsetWidth + 10 // gap-2.5
     setCurrent(Math.min(cards.length - 1, Math.max(0, Math.round(track.scrollLeft / step))))
+  }
+
+  // 점을 누르면 그 카드로 넘긴다. 마우스로는 옆으로 밀 수 없어서 (터치는 손으로 민다)
+  const goTo = (i: number) => {
+    const track = trackRef.current
+    const first = track?.firstElementChild as HTMLElement | null
+    if (!track || !first) return
+    track.scrollTo({ left: i * (first.offsetWidth + 10), behavior: 'smooth' })
   }
 
   return (
@@ -326,9 +334,18 @@ const TopNews = ({ cards, completed }: TopNewsProps) => {
       </ol>
 
       {cards.length > 1 && (
-        <div aria-hidden className="mm-dots">
+        <div className="mm-dots gap-0">
           {cards.map((card, i) => (
-            <i key={card.id} className={i === current ? 'on' : ''} />
+            <button
+              key={card.id}
+              type="button"
+              className="mm-dot-btn"
+              aria-label={`${i + 1}번째 뉴스 보기`}
+              aria-current={i === current}
+              onClick={() => goTo(i)}
+            >
+              <i className={i === current ? 'on' : ''} />
+            </button>
           ))}
         </div>
       )}
