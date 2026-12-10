@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { useAnswerMeter } from '@/lib/answerMeter'
+import { particleFor, splitParticle } from '@/lib/particle'
 import type { Confidence } from '@/types/card'
 import type {
   ChipBlankContent,
@@ -176,12 +177,18 @@ export const TutorChipQuiz = (props: ChipQuizProps) => {
     >
       {props.kind === '칩 빈칸' && (
         <p className="mm-box px-[18px] py-4 text-lg leading-[2.4] font-extrabold tracking-[-0.02em]">
-          {props.content.sentence.split(BLANK).map((part, i, parts) => (
-            <span key={i}>
-              {part}
-              {i < parts.length - 1 && slot(i, '빈칸')}
-            </span>
-          ))}
+          {props.content.sentence.split(BLANK).map((part, i, parts) => {
+            // 빈칸 뒤 조사는 빈칸이 비면 두 꼴 다, 칩을 넣으면 그 칩에 맞는 꼴로 (lib/particle)
+            const { pair, rest } = i > 0 ? splitParticle(part) : { pair: null, rest: part }
+            const before = filled[i - 1] ?? null
+            return (
+              <span key={i}>
+                {pair && particleFor(pair, before === null ? null : textOf(before))}
+                {rest}
+                {i < parts.length - 1 && slot(i, '빈칸')}
+              </span>
+            )
+          })}
         </p>
       )}
       {props.kind === '짝 맞추기' && (
