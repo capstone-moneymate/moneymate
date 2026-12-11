@@ -385,7 +385,8 @@ const CandleChart = ({ chart, slotLabel }: CandleChartProps) => {
         ref={containerRef}
         role="img"
         aria-label={`${chart.name} 최근 ${shown.length}거래일 일봉 차트`}
-        className="absolute top-0 right-3 left-0"
+        // isolate: 차트 캔버스의 z-index 가 이 안에서만 쓰이게 한다. 없으면 캔버스가 손가락을 받는 막 위로 올라와 탭·꾹 누르기가 안 먹는다
+        className="absolute top-0 right-3 left-0 isolate"
         style={{ height: CHART_HEIGHT }}
       />
 
